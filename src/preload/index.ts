@@ -15,6 +15,7 @@ import type {
   SocializeResult,
   UpdateCheckResult,
   UpdateProfileInput,
+  UpdateStatus,
   VaultSettings,
   ViewBounds
 } from '@shared/types'
@@ -136,6 +137,23 @@ const bridge: SocializeBridge = {
     ipcRenderer.on(IPC_EVENTS.BADGES_CHANGED, handler)
     return () => {
       ipcRenderer.removeListener(IPC_EVENTS.BADGES_CHANGED, handler)
+    }
+  },
+  getUpdateStatus: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_UPDATE_STATUS) as Promise<SocializeResult<UpdateStatus>>,
+  downloadUpdate: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_UPDATE) as Promise<SocializeResult<UpdateStatus>>,
+  installUpdate: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.INSTALL_UPDATE) as Promise<SocializeResult<null>>,
+  openUpdateRelease: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.OPEN_UPDATE_RELEASE) as Promise<SocializeResult<null>>,
+  onUpdateStatus: (listener: (status: UpdateStatus) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => {
+      listener(status)
+    }
+    ipcRenderer.on(IPC_EVENTS.UPDATE_STATUS, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_EVENTS.UPDATE_STATUS, handler)
     }
   }
 }

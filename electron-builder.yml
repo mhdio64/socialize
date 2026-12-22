@@ -40,8 +40,15 @@ mac:
       arch:
         - arm64
         - x64
+    - target: zip
+      arch:
+        - arm64
+        - x64
   category: public.app-category.social-networking
   # Unsigned/ad-hoc for initial local builds. Commercial signing/notarization
   # is deferred to public releases (see README.md).
   identity: null
-publish: null
+publish:
+  provider: github
+  owner: mhdio64
+  repo: socialize

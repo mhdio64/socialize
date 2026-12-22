@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEncryptedBackup, parseAndDecryptBackup } from '../../src/main/vault/backup'
 import { checkGitHubReleases, compareSemver } from '../../src/main/updates/update-checker'
+import { AppUpdaterCoordinator, supportsInAppInstall } from '../../src/main/updates/app-updater'
 import { VaultService, type VaultStorageAdapter } from '../../src/main/vault/vault-service'
 import { encryptSessionArchive, decryptSessionArchive } from '../../src/main/vault/session-archive'
 import { generateDek } from '../../src/main/vault/crypto'
@@ -162,5 +163,101 @@ describe('Manual GitHub Releases update checker', () => {
     })
     expect(notFound.updateAvailable).toBe(false)
     expect(notFound.error).toContain('No published release')
+  })
+})
+
+describe('AppUpdaterCoordinator', () => {
+  it('detects platform in-app install support honestly', () => {
+    expect(supportsInAppInstall({ platform: 'win32', env: {}, isPackaged: true })).toBe(true)
+    expect(
+      supportsInAppInstall({ platform: 'linux', env: { APPIMAGE: '/tmp/Socialize.AppImage' }, isPackaged: true })
+    ).toBe(true)
+    expect(supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true })).toBe(false)
+    expect(supportsInAppInstall({ platform: 'darwin', env: {}, isPackaged: true })).toBe(false)
+    expect(supportsInAppInstall({ platform: 'win32', env: {}, isPackaged: false })).toBe(false)
+  })
+
+  it('alerts, downloads with progress, and triggers Strict Lock before quitAndInstall', async () => {
+    const events: string[] = []
+    const lockBeforeInstall = vi.fn(async () => {
+      events.push('strict-lock')
+    })
+    const quitAndInstall = vi.fn(() => {
+      events.push('quit-and-install')
+    })
+    const openExternalUrl = vi.fn()
+    const statuses: string[] = []
+
+    const coordinator = new AppUpdaterCoordinator({
+      currentVersion: '0.1.0',
+      driver: {
+        canInAppInstall: () => true,
+        check: async () => ({
+          currentVersion: '0.1.0',
+          latestVersion: '0.2.0',
+          updateAvailable: true,
+          releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.2.0'
+        }),
+        download: async (onProgress) => {
+          onProgress(25)
+          onProgress(100)
+        },
+        quitAndInstall
+      },
+      beforeQuitAndInstall: lockBeforeInstall,
+      openExternalUrl,
+      onStatusChanged: (s) => statuses.push(s.state)
+    })
+
+    const checked = await coordinator.checkForUpdates()
+    expect(checked.updateAvailable).toBe(true)
+    expect(coordinator.getStatus()).toMatchObject({
+      state: 'available',
+      latestVersion: '0.2.0',
+      canInAppInstall: true
+    })
+
+    const downloaded = await coordinator.downloadUpdate()
+    expect(downloaded).toEqual({
+      state: 'downloaded',
+      currentVersion: '0.1.0',
+      latestVersion: '0.2.0'
+    })
+
+    await coordinator.installUpdate()
+    expect(events).toEqual(['strict-lock', 'quit-and-install'])
+    expect(statuses).toContain('downloading')
+    expect(statuses).toContain('downloaded')
+    expect(openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('opens release page instead of attempting self-install on unsupported packages (.deb / unsigned macOS)', async () => {
+    const openExternalUrl = vi.fn()
+    const download = vi.fn()
+
+    const coordinator = new AppUpdaterCoordinator({
+      currentVersion: '0.1.0',
+      driver: {
+        canInAppInstall: () => false,
+        check: async () => ({
+          currentVersion: '0.1.0',
+          latestVersion: '0.2.0',
+          updateAvailable: true,
+          releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.2.0'
+        }),
+        download,
+        quitAndInstall: vi.fn()
+      },
+      beforeQuitAndInstall: vi.fn(async () => undefined),
+      openExternalUrl,
+      onStatusChanged: vi.fn()
+    })
+
+    await coordinator.checkForUpdates()
+    await coordinator.downloadUpdate()
+    expect(download).not.toHaveBeenCalled()
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      'https://github.com/mhdio64/socialize/releases/tag/v0.2.0'
+    )
   })
 })

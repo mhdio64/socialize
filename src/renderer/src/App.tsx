@@ -38,7 +38,8 @@ import {
   type PermissionKind,
   type PlatformId,
   SUPPORTED_PLATFORMS,
-  type TelegramClientVariant
+  type TelegramClientVariant,
+  type UpdateStatus
 } from '@shared/types'
 import { COPY, getPasswordStrength } from './lib/i18n'
 import { PlatformIcon } from './components/socialize/profile-icon'
@@ -85,6 +86,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [wipeOpen, setWipeOpen] = useState(false)
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
+    state: 'idle',
+    currentVersion: '0.1.0'
+  })
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null)
 
   const stageRef = useRef<HTMLDivElement>(null)
   const sidebarFade = useScrollFade()
@@ -134,10 +140,18 @@ export default function App() {
       if (!active) return
       setUnreadCounts(counts)
     })
+    const unsubscribeUpdates = window.socialize.onUpdateStatus((status) => {
+      if (!active) return
+      setUpdateStatus(status)
+    })
+    void window.socialize.getUpdateStatus().then((res) => {
+      if (active && res.ok) setUpdateStatus(res.data)
+    })
     return () => {
       active = false
       unsubscribe()
       unsubscribeBadges()
+      unsubscribeUpdates()
     }
   }, [])
 
@@ -402,6 +416,26 @@ export default function App() {
     if (res.ok) {
       setSnapshot(res.data)
     }
+  }
+
+  const handleUpdateAutoCheckUpdates = async (autoCheckUpdates: boolean) => {
+    const res = await window.socialize.updateSettings({ autoCheckUpdates })
+    if (res.ok) {
+      setSnapshot(res.data)
+    }
+  }
+
+  const handleDownloadUpdate = async () => {
+    const res = await window.socialize.downloadUpdate()
+    if (res.ok) setUpdateStatus(res.data)
+  }
+
+  const handleInstallUpdate = async () => {
+    await window.socialize.installUpdate()
+  }
+
+  const handleOpenUpdateRelease = async () => {
+    await window.socialize.openUpdateRelease()
   }
 
   const handleExportBackup = async (passphrase: string, includeSessions: boolean) => {
@@ -788,10 +822,77 @@ export default function App() {
               </div>
             </aside>
 
-            <main
-              ref={stageRef}
-              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"
-            >
+            <div className="flex min-w-0 flex-1 flex-col gap-3">
+              {(updateStatus.state === 'downloading' ||
+                updateStatus.state === 'downloaded' ||
+                (updateStatus.state === 'available' &&
+                  dismissedUpdateVersion !== updateStatus.latestVersion)) && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-2.5"
+                >
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <p className="text-body-2-medium text-text-primary">
+                      {updateStatus.state === 'available'
+                        ? t.updateAvailableLabel(updateStatus.latestVersion)
+                        : updateStatus.state === 'downloading'
+                          ? t.downloadingUpdateLabel(updateStatus.percent)
+                          : `${t.updateReadyLabel(updateStatus.latestVersion)} ${t.updateVaultLockNotice}`}
+                    </p>
+                    {updateStatus.state === 'downloading' && (
+                      <div className="h-1.5 w-48 overflow-hidden rounded-full bg-background-primary-default">
+                        <div
+                          className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                          style={{ width: `${updateStatus.percent}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {updateStatus.state === 'available' && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="primary"
+                          size="xs"
+                          onClick={() =>
+                            void (updateStatus.canInAppInstall
+                              ? handleDownloadUpdate()
+                              : handleOpenUpdateRelease())
+                          }
+                        >
+                          {updateStatus.canInAppInstall
+                            ? t.downloadUpdateButton
+                            : t.openReleaseButton}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setDismissedUpdateVersion(updateStatus.latestVersion)}
+                        >
+                          {t.dismissButton}
+                        </Button>
+                      </>
+                    )}
+                    {updateStatus.state === 'downloaded' && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="xs"
+                        onClick={() => void handleInstallUpdate()}
+                      >
+                        {t.restartAndInstallButton}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <main
+                ref={stageRef}
+                className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"
+              >
               {activeProfile && activeProfile.suspended ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
                   <div className="flex size-12 items-center justify-center rounded-2xl bg-status-yellow-background text-status-yellow-text">
@@ -858,7 +959,8 @@ export default function App() {
                   <Spinner className="text-accent-500" />
                 </div>
               )}
-            </main>
+              </main>
+            </div>
 
             <ProfileFormModal
               isOpen={addModalOpen}
@@ -900,15 +1002,21 @@ export default function App() {
               quickUnlockAvailable={Boolean(snapshot.quickUnlockAvailable)}
               quickUnlockEnabled={Boolean(snapshot.quickUnlockEnabled)}
               notificationPrivacyMode={Boolean(snapshot.settings?.notificationPrivacyMode)}
+              autoCheckUpdates={snapshot.settings?.autoCheckUpdates !== false}
+              updateStatus={updateStatus}
               t={t}
               onUpdateIdleLock={handleUpdateIdleLock}
               onUpdateNotificationPrivacy={handleUpdateNotificationPrivacy}
+              onUpdateAutoCheckUpdates={handleUpdateAutoCheckUpdates}
               onUpdateDefaultRoute={handleUpdateDefaultRoute}
               onTestRoute={handleTestRoute}
               onToggleQuickUnlock={handleToggleQuickUnlock}
               onExportBackup={handleExportBackup}
               onImportBackup={handleImportBackup}
               onCheckForUpdates={handleCheckForUpdates}
+              onDownloadUpdate={handleDownloadUpdate}
+              onInstallUpdate={handleInstallUpdate}
+              onOpenUpdateRelease={handleOpenUpdateRelease}
               onChangePassword={handleChangePassword}
               onOpenWipe={() => setWipeOpen(true)}
             />

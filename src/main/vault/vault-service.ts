@@ -15,6 +15,7 @@ import {
   type UiPrefs,
   type UpdateCheckResult,
   type UpdateProfileInput,
+  type UpdateStatus,
   type VaultSettings,
   type ViewBounds,
   resolvePlatformUrl
@@ -44,6 +45,7 @@ import {
   zeroBuffer
 } from './crypto'
 import type { OsKeychainAdapter } from '../security/os-keychain'
+import type { AppUpdaterCoordinator } from '../updates/app-updater'
 import { createEncryptedBackup, parseAndDecryptBackup } from './backup'
 import type { SessionArchiveAdapter } from './temp-session-store'
 
@@ -75,6 +77,7 @@ export interface VaultServiceOptions {
   keychain?: OsKeychainAdapter
   backupIo?: BackupIoAdapter
   updateChecker?: () => Promise<UpdateCheckResult>
+  updater?: AppUpdaterCoordinator
   networkProbe?: (route: NetworkRoute) => Promise<NetworkTestResult>
   clock?: () => number
   kdfParams?: KdfParams
@@ -150,6 +153,7 @@ export class VaultService {
   private readonly keychain: OsKeychainAdapter | null
   private readonly backupIo: BackupIoAdapter | null
   private readonly updateChecker: (() => Promise<UpdateCheckResult>) | null
+  private readonly updater: AppUpdaterCoordinator | null
   private readonly networkProbe: (route: NetworkRoute) => Promise<NetworkTestResult>
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
@@ -174,6 +178,7 @@ export class VaultService {
     this.keychain = options.keychain ?? null
     this.backupIo = options.backupIo ?? null
     this.updateChecker = options.updateChecker ?? null
+    this.updater = options.updater ?? null
     this.networkProbe = options.networkProbe ?? probeNetworkRoute
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
@@ -327,6 +332,11 @@ export class VaultService {
   getLocale(): Locale {
     if (this.requireUnlocked() && this.payload) return this.payload.settings.locale
     return this.cachedLocale
+  }
+
+  getAutoCheckUpdates(): boolean {
+    if (!this.payload) return true
+    return this.payload.settings.autoCheckUpdates !== false
   }
 
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
@@ -715,6 +725,9 @@ export class VaultService {
             : {}),
           ...(patch.notificationPrivacyMode !== undefined
             ? { notificationPrivacyMode: patch.notificationPrivacyMode }
+            : {}),
+          ...(patch.autoCheckUpdates !== undefined
+            ? { autoCheckUpdates: patch.autoCheckUpdates }
             : {})
         }
       }
@@ -830,6 +843,9 @@ export class VaultService {
   }
 
   async checkForUpdates(): Promise<SocializeResult<UpdateCheckResult>> {
+    if (this.updater) {
+      return ok(await this.updater.checkForUpdates())
+    }
     if (!this.updateChecker) {
       return ok({
         currentVersion: '0.1.0',
@@ -838,6 +854,36 @@ export class VaultService {
       })
     }
     return ok(await this.updateChecker())
+  }
+
+  getUpdateStatus(): SocializeResult<UpdateStatus> {
+    if (!this.updater) {
+      return ok({ state: 'idle', currentVersion: '0.1.0' })
+    }
+    return ok(this.updater.getStatus())
+  }
+
+  async downloadUpdate(): Promise<SocializeResult<UpdateStatus>> {
+    if (!this.updater) {
+      return err('INTERNAL_ERROR', 'Updater is not configured')
+    }
+    return ok(await this.updater.downloadUpdate())
+  }
+
+  async installUpdate(): Promise<SocializeResult<null>> {
+    if (!this.updater) {
+      return err('INTERNAL_ERROR', 'Updater is not configured')
+    }
+    await this.updater.installUpdate()
+    return ok(null)
+  }
+
+  async openUpdateRelease(): Promise<SocializeResult<null>> {
+    if (!this.updater) {
+      return err('INTERNAL_ERROR', 'Updater is not configured')
+    }
+    await this.updater.openReleasePage()
+    return ok(null)
   }
 
   private async prepareProfileSessionPath(profileId: string): Promise<string | undefined> {

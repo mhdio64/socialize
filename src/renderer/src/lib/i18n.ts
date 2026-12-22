@@ -52,6 +52,14 @@ export interface UiCopy {
   checkingUpdates: string
   upToDateLabel: (version: string) => string
   updateAvailableLabel: (latest: string) => string
+  autoCheckUpdatesToggle: string
+  downloadUpdateButton: string
+  openReleaseButton: string
+  downloadingUpdateLabel: (percent: number) => string
+  updateReadyLabel: (version: string) => string
+  restartAndInstallButton: string
+  dismissButton: string
+  updateVaultLockNotice: string
   unlocking: string
   lockNowButton: string
   showPassword: string
@@ -224,6 +232,14 @@ export const COPY: Record<Locale, UiCopy> = {
     checkingUpdates: 'در حال بررسی...',
     upToDateLabel: (version) => `نسخه فعلی (${version}) به‌روز است.`,
     updateAvailableLabel: (latest) => `نسخه جدید ${latest} روی GitHub Releases موجود است.`,
+    autoCheckUpdatesToggle: 'بررسی خودکار و هشدار آپدیت جدید هنگام اجرای اپ',
+    downloadUpdateButton: 'دانلود و آپدیت',
+    openReleaseButton: 'دریافت از GitHub',
+    downloadingUpdateLabel: (percent) => `در حال دانلود آپدیت... ${percent}%`,
+    updateReadyLabel: (version) => `نسخه ${version} آماده نصب است.`,
+    restartAndInstallButton: 'راه‌اندازی مجدد و نصب',
+    dismissButton: 'بستن',
+    updateVaultLockNotice: 'قبل از نصب، Vault به‌صورت امن قفل و رمزنگاری می‌شود.',
     unlocking: 'در حال بررسی...',
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
@@ -411,6 +427,14 @@ export const COPY: Record<Locale, UiCopy> = {
     checkingUpdates: 'Checking...',
     upToDateLabel: (version) => `You are up to date (v${version}).`,
     updateAvailableLabel: (latest) => `Update available: v${latest} on GitHub Releases.`,
+    autoCheckUpdatesToggle: 'Automatically check & alert when a new update is available',
+    downloadUpdateButton: 'Download & Update',
+    openReleaseButton: 'Download from GitHub',
+    downloadingUpdateLabel: (percent) => `Downloading update... ${percent}%`,
+    updateReadyLabel: (version) => `Version ${version} is ready to install.`,
+    restartAndInstallButton: 'Restart & Install',
+    dismissButton: 'Dismiss',
+    updateVaultLockNotice: 'Your Vault will be locked and encrypted safely before restarting.',
     unlocking: 'Verifying...',
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',

@@ -56,6 +56,30 @@ export interface UpdateCheckResult {
   error?: string
 }
 
+export type UpdateStatus =
+  | { state: 'idle'; currentVersion: string }
+  | { state: 'checking'; currentVersion: string }
+  | {
+      state: 'available'
+      currentVersion: string
+      latestVersion: string
+      releaseUrl: string
+      canInAppInstall: boolean
+    }
+  | { state: 'up-to-date'; currentVersion: string }
+  | {
+      state: 'downloading'
+      currentVersion: string
+      latestVersion: string
+      percent: number
+    }
+  | {
+      state: 'downloaded'
+      currentVersion: string
+      latestVersion: string
+    }
+  | { state: 'error'; currentVersion: string; message: string }
+
 export type VaultStatus =
   | 'uninitialized'
   | 'awaiting_recovery_confirmation'
@@ -67,6 +91,7 @@ export interface VaultSettings {
   idleLockMinutes: number
   defaultNetworkRoute: NetworkRoute
   notificationPrivacyMode?: boolean
+  autoCheckUpdates?: boolean
 }
 
 export interface UiPrefs {
@@ -195,6 +220,11 @@ export interface SocializeBridge {
   ) => Promise<SocializeResult<BackupExportResult>>
   importBackup: (passphrase: string) => Promise<SocializeResult<BackupImportResult>>
   checkForUpdates: () => Promise<SocializeResult<UpdateCheckResult>>
+  getUpdateStatus: () => Promise<SocializeResult<UpdateStatus>>
+  downloadUpdate: () => Promise<SocializeResult<UpdateStatus>>
+  installUpdate: () => Promise<SocializeResult<null>>
+  openUpdateRelease: () => Promise<SocializeResult<null>>
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void
   onBadgesChanged: (listener: (counts: Record<string, number>) => void) => () => void
+  onUpdateStatus: (listener: (status: UpdateStatus) => void) => () => void
 }

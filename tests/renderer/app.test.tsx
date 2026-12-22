@@ -223,8 +223,19 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
       ok: true as const,
       data: { currentVersion: '0.1.0', updateAvailable: false, latestVersion: '0.1.0' }
     })),
+    getUpdateStatus: vi.fn(async () => ({
+      ok: true as const,
+      data: { state: 'idle' as const, currentVersion: '0.1.0' }
+    })),
+    downloadUpdate: vi.fn(async () => ({
+      ok: true as const,
+      data: { state: 'downloaded' as const, currentVersion: '0.1.0', latestVersion: '0.2.0' }
+    })),
+    installUpdate: vi.fn(async () => ({ ok: true as const, data: null })),
+    openUpdateRelease: vi.fn(async () => ({ ok: true as const, data: null })),
     onStateChanged: vi.fn(() => () => undefined),
-    onBadgesChanged: vi.fn(() => () => undefined)
+    onBadgesChanged: vi.fn(() => () => undefined),
+    onUpdateStatus: vi.fn(() => () => undefined)
   }
 }
 
@@ -354,5 +365,41 @@ describe('App shell flows', () => {
     expect(await screen.findByText('Add or select an Account Profile')).toBeInTheDocument()
     await user.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
     expect(await screen.findByText('Vault is locked')).toBeInTheDocument()
+  })
+
+  it('shows in-app update alert banner, downloads update, and triggers install action', async () => {
+    const user = userEvent.setup()
+    const bridge = createMockBridge({
+      status: 'unlocked',
+      locale: 'en',
+      settings: {
+        locale: 'en',
+        idleLockMinutes: 15,
+        defaultNetworkRoute: { mode: 'system' },
+        autoCheckUpdates: true
+      },
+      profiles: [],
+      activeProfileId: null
+    })
+    bridge.getUpdateStatus = vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        state: 'available' as const,
+        currentVersion: '0.1.0',
+        latestVersion: '0.2.0',
+        releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.2.0',
+        canInAppInstall: true
+      }
+    }))
+    window.socialize = bridge
+
+    render(<App />)
+
+    expect(await screen.findByText('Update available: v0.2.0 on GitHub Releases.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Download & Update' }))
+
+    expect(await screen.findByRole('button', { name: 'Restart & Install' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Restart & Install' }))
+    expect(bridge.installUpdate).toHaveBeenCalledTimes(1)
   })
 })

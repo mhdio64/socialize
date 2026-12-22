@@ -25,12 +25,17 @@ export const IPC_CHANNELS = {
   SET_VIEW_BOUNDS: 'socialize:set-view-bounds',
   EXPORT_BACKUP: 'socialize:export-backup',
   IMPORT_BACKUP: 'socialize:import-backup',
-  CHECK_FOR_UPDATES: 'socialize:check-for-updates'
+  CHECK_FOR_UPDATES: 'socialize:check-for-updates',
+  GET_UPDATE_STATUS: 'socialize:get-update-status',
+  DOWNLOAD_UPDATE: 'socialize:download-update',
+  INSTALL_UPDATE: 'socialize:install-update',
+  OPEN_UPDATE_RELEASE: 'socialize:open-update-release'
 } as const
 
 export const IPC_EVENTS = {
   STATE_CHANGED: 'socialize:state-changed',
-  BADGES_CHANGED: 'socialize:badges-changed'
+  BADGES_CHANGED: 'socialize:badges-changed',
+  UPDATE_STATUS: 'socialize:update-status'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -161,7 +166,8 @@ export const updateSettingsPayloadSchema = z
     locale: localeSchema.optional(),
     idleLockMinutes: z.number().int().min(0).max(240).optional(),
     defaultNetworkRoute: networkRouteSchema.optional(),
-    notificationPrivacyMode: z.boolean().optional()
+    notificationPrivacyMode: z.boolean().optional(),
+    autoCheckUpdates: z.boolean().optional()
   })
   .strict()
 

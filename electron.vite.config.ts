@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: ['zod', '@noble/hashes'] })],
+    plugins: [externalizeDepsPlugin({ exclude: ['zod', '@noble/hashes', 'electron-updater'] })],
     resolve: {
       alias: {
         '@shared': resolve('src/shared')

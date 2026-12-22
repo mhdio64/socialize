@@ -23,6 +23,7 @@
     "@fontsource/vazirmatn": "^5.3.1",
     "@noble/hashes": "^2.5.1",
     "@remixicon/react": "^4.9.0",
+    "electron-updater": "^6.8.11",
     "react": "^19.3.1",
     "react-aria-components": "^1.23.0",
     "react-dom": "^19.3.1",

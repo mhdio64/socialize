@@ -31,7 +31,7 @@ import {
   type PlatformId,
   SUPPORTED_PLATFORMS,
   type TelegramClientVariant,
-  type UpdateCheckResult
+  type UpdateStatus
 } from '@shared/types'
 import type { UiCopy } from '../../lib/i18n'
 import { PlatformIcon } from './profile-icon'
@@ -363,9 +363,12 @@ interface SecuritySettingsModalProps {
   quickUnlockAvailable: boolean
   quickUnlockEnabled: boolean
   notificationPrivacyMode: boolean
+  autoCheckUpdates: boolean
+  updateStatus: UpdateStatus
   t: UiCopy
   onUpdateIdleLock: (minutes: number) => Promise<void>
   onUpdateNotificationPrivacy: (enabled: boolean) => Promise<void>
+  onUpdateAutoCheckUpdates: (enabled: boolean) => Promise<void>
   onUpdateDefaultRoute: (route: NetworkRoute) => Promise<AppErrorCode | null>
   onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
   onToggleQuickUnlock: (enabled: boolean) => Promise<AppErrorCode | null>
@@ -376,7 +379,10 @@ interface SecuritySettingsModalProps {
   onImportBackup: (
     passphrase: string
   ) => Promise<{ ok: true; data: BackupImportResult } | { ok: false; code: AppErrorCode }>
-  onCheckForUpdates: () => Promise<UpdateCheckResult | null>
+  onCheckForUpdates: () => Promise<unknown>
+  onDownloadUpdate: () => Promise<void>
+  onInstallUpdate: () => Promise<void>
+  onOpenUpdateRelease: () => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AppErrorCode | null>
   onOpenWipe: () => void
 }
@@ -391,22 +397,27 @@ export function SecuritySettingsModal({
   quickUnlockAvailable,
   quickUnlockEnabled,
   notificationPrivacyMode,
+  autoCheckUpdates,
+  updateStatus,
   t,
   onUpdateIdleLock,
   onUpdateNotificationPrivacy,
+  onUpdateAutoCheckUpdates,
   onUpdateDefaultRoute,
   onTestRoute,
   onToggleQuickUnlock,
   onExportBackup,
   onImportBackup,
   onCheckForUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onOpenUpdateRelease,
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
   const [backupPassphrase, setBackupPassphrase] = useState('')
   const [includeSessions, setIncludeSessions] = useState(false)
   const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string; notice?: string } | null>(null)
-  const [updateStatus, setUpdateStatus] = useState<UpdateCheckResult | null>(null)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [routeDraft, setRouteDraft] = useState<NetworkRouteDraft>(() =>
     routeToDraft(defaultNetworkRoute, false)
@@ -738,33 +749,90 @@ export function SecuritySettingsModal({
 
         <div className="flex flex-col gap-2">
           <p className="text-body-medium text-text-primary">{t.updatesHeading}</p>
-          <div className="flex flex-wrap items-center gap-3">
+          <Checkbox
+            isSelected={autoCheckUpdates}
+            onChange={(checked) => void onUpdateAutoCheckUpdates(checked)}
+          >
+            {t.autoCheckUpdatesToggle}
+          </Checkbox>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <Button
               type="button"
               variant="secondary"
               size="small"
-              disabled={checkingUpdates}
+              disabled={checkingUpdates || updateStatus.state === 'downloading'}
               onClick={async () => {
                 setCheckingUpdates(true)
                 try {
-                  setUpdateStatus(await onCheckForUpdates())
+                  await onCheckForUpdates()
                 } finally {
                   setCheckingUpdates(false)
                 }
               }}
             >
-              {checkingUpdates ? t.checkingUpdates : t.checkUpdatesButton}
+              {checkingUpdates || updateStatus.state === 'checking'
+                ? t.checkingUpdates
+                : t.checkUpdatesButton}
             </Button>
-            {updateStatus && (
+            {updateStatus.state === 'available' && (
+              <Button
+                type="button"
+                variant="primary"
+                size="small"
+                onClick={() =>
+                  void (updateStatus.canInAppInstall
+                    ? onDownloadUpdate()
+                    : onOpenUpdateRelease())
+                }
+              >
+                {updateStatus.canInAppInstall ? t.downloadUpdateButton : t.openReleaseButton}
+              </Button>
+            )}
+            {updateStatus.state === 'downloaded' && (
+              <Button
+                type="button"
+                variant="primary"
+                size="small"
+                onClick={() => void onInstallUpdate()}
+              >
+                {t.restartAndInstallButton}
+              </Button>
+            )}
+          </div>
+          {updateStatus.state === 'downloading' && (
+            <div className="flex flex-col gap-1">
+              <p className="text-caption-1-medium text-text-secondary">
+                {t.downloadingUpdateLabel(updateStatus.percent)}
+              </p>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
+                <div
+                  className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                  style={{ width: `${updateStatus.percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+          {updateStatus.state === 'downloaded' && (
+            <p className="text-caption-1-medium text-status-lime-text">
+              {t.updateReadyLabel(updateStatus.latestVersion)} {t.updateVaultLockNotice}
+            </p>
+          )}
+          {(updateStatus.state === 'available' ||
+            updateStatus.state === 'up-to-date' ||
+            updateStatus.state === 'error' ||
+            updateStatus) &&
+            updateStatus.state !== 'downloading' &&
+            updateStatus.state !== 'downloaded' &&
+            updateStatus.state !== 'idle' &&
+            updateStatus.state !== 'checking' && (
               <span className="text-body-2-regular text-text-secondary">
-                {updateStatus.error
-                  ? updateStatus.error
-                  : updateStatus.updateAvailable && updateStatus.latestVersion
+                {updateStatus.state === 'error'
+                  ? updateStatus.message
+                  : updateStatus.state === 'available'
                     ? t.updateAvailableLabel(updateStatus.latestVersion)
                     : t.upToDateLabel(updateStatus.currentVersion)}
               </span>
             )}
-          </div>
         </div>
 
         <Divider />

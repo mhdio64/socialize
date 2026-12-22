@@ -1,8 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Notification, powerMonitor, safeStorage, systemPreferences, type Tray } from 'electron'
+import { app, BrowserWindow, dialog, Notification, powerMonitor, safeStorage, shell, systemPreferences, type Tray } from 'electron'
 import { IPC_EVENTS } from '@shared/ipc'
-import type { AppStateSnapshot } from '@shared/types'
+import type { AppStateSnapshot, UpdateStatus } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
 import { TempSessionStore } from './vault/temp-session-store'
 import { ElectronProfileViewHost } from './browser/profile-view-host'
@@ -10,7 +10,8 @@ import { AutoLockController } from './security/auto-lock'
 import { ElectronSafeStorageKeychain } from './security/os-keychain'
 import { NotificationCoordinator } from './notifications/notification-manager'
 import { createSystemTray } from './tray/system-tray'
-import { checkGitHubReleases } from './updates/update-checker'
+import { AppUpdaterCoordinator } from './updates/app-updater'
+import { createElectronUpdaterDriver } from './updates/electron-updater-driver'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
@@ -18,6 +19,7 @@ let mainWindow: BrowserWindow | null = null
 let vaultService: VaultService | null = null
 let autoLock: AutoLockController | null = null
 let notifications: NotificationCoordinator | null = null
+let appUpdater: AppUpdaterCoordinator | null = null
 let tray: Tray | null = null
 let isQuitting = false
 
@@ -33,6 +35,12 @@ function broadcastState(snapshot: AppStateSnapshot): void {
 function broadcastBadges(counts: Record<string, number>): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC_EVENTS.BADGES_CHANGED, counts)
+  }
+}
+
+function broadcastUpdateStatus(status: UpdateStatus): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_EVENTS.UPDATE_STATUS, status)
   }
 }
 
@@ -160,11 +168,29 @@ if (!gotSingleInstanceLock) {
       onBadgesChanged: broadcastBadges
     })
 
+    appUpdater = new AppUpdaterCoordinator({
+      currentVersion: app.getVersion(),
+      repo: 'mhdio64/socialize',
+      driver: createElectronUpdaterDriver('mhdio64/socialize'),
+      beforeQuitAndInstall: async () => {
+        isQuitting = true
+        autoLock?.stop()
+        if (vaultService?.isUnlocked()) {
+          await vaultService.lockVault()
+        }
+      },
+      openExternalUrl: async (url) => {
+        await shell.openExternal(url)
+      },
+      onStatusChanged: broadcastUpdateStatus
+    })
+
     vaultService = new VaultService({
       storage: new FileVaultStorage(vaultDir),
       viewHost,
       sessionStore,
       keychain,
+      updater: appUpdater,
       backupIo: {
         saveBackup: async (serialized) => {
           const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
@@ -190,11 +216,6 @@ if (!gotSingleInstanceLock) {
           return readFile(result.filePaths[0], 'utf8')
         }
       },
-      updateChecker: () =>
-        checkGitHubReleases({
-          currentVersion: app.getVersion(),
-          repo: 'mhdio64/socialize'
-        }),
       onStateChanged: broadcastState
     })
 
@@ -220,6 +241,14 @@ if (!gotSingleInstanceLock) {
 
     registerIpcHandlers(vaultService)
     mainWindow = createMainWindow()
+
+    // Perform a lightweight release check shortly after launch when enabled
+    // (never downloads or installs anything without explicit user confirmation).
+    setTimeout(() => {
+      if (vaultService?.getAutoCheckUpdates() !== false) {
+        void appUpdater?.checkForUpdates()
+      }
+    }, 5_000).unref()
 
     try {
       tray = createSystemTray({

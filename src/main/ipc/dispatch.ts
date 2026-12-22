@@ -223,6 +223,34 @@ export async function dispatchIpcRequest(
         }
         return await service.checkForUpdates()
       }
+      case IPC_CHANNELS.GET_UPDATE_STATUS: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for get-update-status')
+        }
+        return service.getUpdateStatus()
+      }
+      case IPC_CHANNELS.DOWNLOAD_UPDATE: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for download-update')
+        }
+        return await service.downloadUpdate()
+      }
+      case IPC_CHANNELS.INSTALL_UPDATE: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for install-update')
+        }
+        return await service.installUpdate()
+      }
+      case IPC_CHANNELS.OPEN_UPDATE_RELEASE: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for open-update-release')
+        }
+        return await service.openUpdateRelease()
+      }
       default:
         return validationError('Unknown IPC channel')
     }
