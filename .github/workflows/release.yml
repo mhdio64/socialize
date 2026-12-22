@@ -62,11 +62,12 @@ jobs:
             platform: win
             artifact_name: release-windows
             builder_args: --win --x64 --publish never
-          - os: macos-latest
+          - os: macos-15
             platform: mac
             artifact_name: release-macos
             builder_args: --mac --arm64 --x64 --publish never
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -108,7 +109,8 @@ jobs:
             release/latest*.yml
 
   publish:
-    needs: build
+    needs: [verify, build]
+    if: always() && needs.verify.result == 'success' && !cancelled()
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
