@@ -14,7 +14,12 @@ files:
   - '!**/*.vault'
   - '!**/.env*'
 asar: true
+extraResources:
+  - from: build/icon.png
+    to: icon.png
 linux:
+  icon: build/icons
+  syncDesktopName: true
   target:
     - target: AppImage
       arch:
@@ -26,6 +31,7 @@ linux:
   maintainer: mhdio64 <https://github.com/mhdio64/socialize>
   synopsis: Local, encrypted multi-platform social desktop shell
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -35,6 +41,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   perMachine: false
 mac:
+  icon: build/icon.icns
   target:
     - target: dmg
       arch:

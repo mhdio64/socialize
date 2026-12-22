@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, Notification, powerMonitor, safeStorage, shell, systemPreferences, type Tray } from 'electron'
@@ -50,7 +51,16 @@ function isManualLockShortcut(input: Electron.Input): boolean {
   return hasPrimaryModifier && input.shift && input.key.toLowerCase() === 'l'
 }
 
+function resolveWindowIconPath(): string | undefined {
+  const candidates = [
+    join(process.resourcesPath, 'icon.png'),
+    join(__dirname, '../../build/icon.png')
+  ]
+  return candidates.find((candidate) => existsSync(candidate))
+}
+
 function createMainWindow(): BrowserWindow {
+  const windowIcon = resolveWindowIconPath()
   const win = new BrowserWindow({
     width: 1200,
     height: 780,
@@ -59,6 +69,7 @@ function createMainWindow(): BrowserWindow {
     show: false,
     title: 'Socialize',
     backgroundColor: '#f8fafc',
+    ...(windowIcon ? { icon: windowIcon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

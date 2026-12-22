@@ -1,8 +1,5 @@
 import { Menu, Tray, nativeImage } from 'electron'
-
-// Minimal 16x16 indigo shield PNG data URL so tray creation works without external icon files.
-const TRAY_ICON_DATA_URL =
-  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWElEQVQ4T2NkoBAwUqifYdQAhtEwCkbBKBgFo2AUjALSDfhPjfD/HxD8/08c8F+D4H+GgR0MBP9xGYAhgE6D4P80Cv6Ta8B/SoT/09CgAfgvGgWjYBQMNgAAQ1Mf5T48T8wAAAAASUVORK5CYII='
+import { TRAY_ICON_DATA_URL } from './tray-icon-data'
 
 export interface SystemTrayOptions {
   onShow: () => void

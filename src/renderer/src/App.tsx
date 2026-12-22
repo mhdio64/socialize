@@ -44,6 +44,7 @@ import {
   type UpdateStatus
 } from '@shared/types'
 import { COPY, getPasswordStrength } from './lib/i18n'
+import appIconUrl from './assets/app-icon.png'
 import { PlatformBadge } from './components/socialize/profile-icon'
 import {
   DeleteProfileDialog,
@@ -630,9 +631,13 @@ export default function App() {
             <aside className="flex w-72 shrink-0 flex-col rounded-3xl border border-separator-border bg-background-primary-default p-3.5 shadow-sidebar">
               <div className="flex items-center justify-between gap-2 px-1 pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/12 text-accent-600">
-                    <RiShieldCheckLine className="size-5" aria-hidden />
-                  </div>
+                  <img
+                    src={appIconUrl}
+                    alt=""
+                    aria-hidden
+                    draggable={false}
+                    className="size-9 shrink-0 object-contain select-none"
+                  />
                   <div className="min-w-0">
                     <p className="truncate text-headline-medium text-text-primary">{t.brandName}</p>
                     <div className="flex items-center gap-1.5">
@@ -1122,14 +1127,13 @@ export default function App() {
 
             <div className="w-full max-w-md rounded-3xl border border-separator-border bg-background-primary-default p-7 shadow-card">
               <div className="mb-6 flex flex-col items-center gap-3 text-center">
-                <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-500/12 text-accent-600">
-                  {snapshot.status === 'awaiting_recovery_confirmation' ||
-                  (snapshot.status === 'locked' && lockMode === 'recovery') ? (
-                    <RiKey2Line className="size-6" aria-hidden />
-                  ) : (
-                    <RiShieldCheckLine className="size-6" aria-hidden />
-                  )}
-                </div>
+                <img
+                  src={appIconUrl}
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  className="size-14 shrink-0 object-contain drop-shadow-sm select-none"
+                />
                 <div>
                   <p className="text-headline-medium text-text-primary">{t.brandName}</p>
                   <p className="text-caption-1-medium text-text-tertiary">{t.statusLocalOnly}</p>
