@@ -1,0 +1,197 @@
+import { randomBytes } from 'node:crypto'
+import type { AccountProfile, VaultSettings } from '@shared/types'
+import {
+  DEFAULT_KDF_PARAMS,
+  type EncryptedBlob,
+  type KdfParams,
+  decryptAesGcm,
+  deriveKey,
+  encryptAesGcm,
+  zeroBuffer
+} from './crypto'
+import { decryptSessionArchive, encryptSessionArchive } from './session-archive'
+
+export const BACKUP_FORMAT_ID = 'socialize-vault-backup'
+export const BACKUP_VERSION = 1
+const AAD_BACKUP = Buffer.from('socialize:backup:v1', 'utf8')
+
+export interface BackupEnvelope {
+  format: typeof BACKUP_FORMAT_ID
+  version: typeof BACKUP_VERSION
+  createdAt: number
+  sourcePlatform: string
+  includesSessions: boolean
+  algorithm: 'argon2id+aes-256-gcm'
+  salt: string
+  params: KdfParams
+  encrypted: EncryptedBlob
+}
+
+export interface PortableBackupPayload {
+  version: 1
+  settings: VaultSettings
+  profiles: AccountProfile[]
+  /** Base64-encoded packed SOZARCH1 session archives when includesSessions is true. */
+  sessions?: Record<string, string>
+}
+
+export interface DecodedBackupResult {
+  settings: VaultSettings
+  profiles: AccountProfile[]
+  sessionArchives: Record<string, EncryptedBlob>
+  includesSessions: boolean
+  sourcePlatform: string
+}
+
+function isValidBackupEnvelope(value: unknown): value is BackupEnvelope {
+  if (!value || typeof value !== 'object') return false
+  const env = value as Partial<BackupEnvelope>
+  return (
+    env.format === BACKUP_FORMAT_ID &&
+    env.version === BACKUP_VERSION &&
+    env.algorithm === 'argon2id+aes-256-gcm' &&
+    typeof env.includesSessions === 'boolean' &&
+    typeof env.sourcePlatform === 'string' &&
+    typeof env.salt === 'string' &&
+    Boolean(env.params) &&
+    typeof env.params?.m === 'number' &&
+    typeof env.params?.t === 'number' &&
+    typeof env.params?.p === 'number' &&
+    typeof env.params?.dkLen === 'number' &&
+    Boolean(env.encrypted?.iv) &&
+    Boolean(env.encrypted?.tag) &&
+    Boolean(env.encrypted?.ciphertext)
+  )
+}
+
+export function createEncryptedBackup(options: {
+  settings: VaultSettings
+  profiles: AccountProfile[]
+  sessionArchives: Record<string, EncryptedBlob>
+  dek: Buffer
+  passphrase: string
+  includeSessions: boolean
+  sourcePlatform?: string
+  now?: number
+  kdfParams?: KdfParams
+}): string {
+  const sessions: Record<string, string> = {}
+
+  if (options.includeSessions) {
+    for (const profile of options.profiles) {
+      const encrypted = options.sessionArchives[profile.id]
+      if (!encrypted) continue
+      const packed = decryptSessionArchive(encrypted, options.dek, profile.id)
+      try {
+        sessions[profile.id] = packed.toString('base64')
+      } finally {
+        packed.fill(0)
+      }
+    }
+  }
+
+  const payload: PortableBackupPayload = {
+    version: 1,
+    settings: { ...options.settings },
+    profiles: options.profiles.map((p) => ({ ...p })),
+    ...(options.includeSessions ? { sessions } : {})
+  }
+
+  const kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
+  const salt = randomBytes(16)
+  const key = deriveKey(options.passphrase, salt, kdfParams)
+
+  try {
+    const encrypted = encryptAesGcm(
+      Buffer.from(JSON.stringify(payload), 'utf8'),
+      key,
+      AAD_BACKUP
+    )
+    const envelope: BackupEnvelope = {
+      format: BACKUP_FORMAT_ID,
+      version: BACKUP_VERSION,
+      createdAt: options.now ?? Date.now(),
+      sourcePlatform: options.sourcePlatform ?? process.platform,
+      includesSessions: options.includeSessions,
+      algorithm: 'argon2id+aes-256-gcm',
+      salt: salt.toString('base64'),
+      params: { ...kdfParams },
+      encrypted
+    }
+    return JSON.stringify(envelope)
+  } finally {
+    zeroBuffer(key)
+  }
+}
+
+export function parseAndDecryptBackup(options: {
+  serialized: string
+  passphrase: string
+  targetDek: Buffer
+}): { ok: true; data: DecodedBackupResult } | { ok: false; reason: 'invalid_format' | 'invalid_passphrase' } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(options.serialized)
+  } catch {
+    return { ok: false, reason: 'invalid_format' }
+  }
+
+  if (!isValidBackupEnvelope(parsed)) {
+    return { ok: false, reason: 'invalid_format' }
+  }
+
+  const salt = Buffer.from(parsed.salt, 'base64')
+  const key = deriveKey(options.passphrase, salt, parsed.params)
+  try {
+    const decryptedBytes = decryptAesGcm(parsed.encrypted, key, AAD_BACKUP)
+    let payload: unknown
+    try {
+      payload = JSON.parse(decryptedBytes.toString('utf8'))
+    } finally {
+      decryptedBytes.fill(0)
+    }
+
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      (payload as Partial<PortableBackupPayload>).version !== 1 ||
+      !Array.isArray((payload as Partial<PortableBackupPayload>).profiles) ||
+      !(payload as Partial<PortableBackupPayload>).settings
+    ) {
+      return { ok: false, reason: 'invalid_format' }
+    }
+
+    const typed = payload as PortableBackupPayload
+    const sessionArchives: Record<string, EncryptedBlob> = {}
+    if (typed.sessions && typeof typed.sessions === 'object') {
+      for (const [profileId, base64Archive] of Object.entries(typed.sessions)) {
+        if (typeof base64Archive !== 'string') continue
+        const rawArchive = Buffer.from(base64Archive, 'base64')
+        try {
+          sessionArchives[profileId] = encryptSessionArchive(
+            rawArchive,
+            options.targetDek,
+            profileId
+          )
+        } finally {
+          rawArchive.fill(0)
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      data: {
+        settings: typed.settings,
+        profiles: typed.profiles,
+        sessionArchives,
+        includesSessions: parsed.includesSessions && Object.keys(sessionArchives).length > 0,
+        sourcePlatform: parsed.sourcePlatform
+      }
+    }
+  } catch {
+    return { ok: false, reason: 'invalid_passphrase' }
+  } finally {
+    zeroBuffer(key)
+  }
+}

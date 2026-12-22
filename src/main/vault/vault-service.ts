@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import {
   type AccountProfile,
   type AppStateSnapshot,
+  type BackupExportResult,
+  type BackupImportResult,
   type CreateProfileInput,
   type Locale,
   type NetworkRoute,
@@ -11,6 +13,7 @@ import {
   type SetupVaultResult,
   type SocializeResult,
   type UiPrefs,
+  type UpdateCheckResult,
   type UpdateProfileInput,
   type VaultSettings,
   type ViewBounds,
@@ -41,7 +44,13 @@ import {
   zeroBuffer
 } from './crypto'
 import type { OsKeychainAdapter } from '../security/os-keychain'
+import { createEncryptedBackup, parseAndDecryptBackup } from './backup'
 import type { SessionArchiveAdapter } from './temp-session-store'
+
+export interface BackupIoAdapter {
+  saveBackup: (serialized: string) => Promise<{ saved: boolean; filePath?: string }>
+  openBackup: () => Promise<string | null>
+}
 
 export interface VaultStorageAdapter {
   vaultExists: () => Promise<boolean>
@@ -64,6 +73,8 @@ export interface VaultServiceOptions {
   viewHost?: ProfileViewHostAdapter
   sessionStore?: SessionArchiveAdapter
   keychain?: OsKeychainAdapter
+  backupIo?: BackupIoAdapter
+  updateChecker?: () => Promise<UpdateCheckResult>
   networkProbe?: (route: NetworkRoute) => Promise<NetworkTestResult>
   clock?: () => number
   kdfParams?: KdfParams
@@ -137,6 +148,8 @@ export class VaultService {
   private readonly viewHost: ProfileViewHostAdapter | null
   private readonly sessionStore: SessionArchiveAdapter | null
   private readonly keychain: OsKeychainAdapter | null
+  private readonly backupIo: BackupIoAdapter | null
+  private readonly updateChecker: (() => Promise<UpdateCheckResult>) | null
   private readonly networkProbe: (route: NetworkRoute) => Promise<NetworkTestResult>
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
@@ -159,6 +172,8 @@ export class VaultService {
     this.viewHost = options.viewHost ?? null
     this.sessionStore = options.sessionStore ?? null
     this.keychain = options.keychain ?? null
+    this.backupIo = options.backupIo ?? null
+    this.updateChecker = options.updateChecker ?? null
     this.networkProbe = options.networkProbe ?? probeNetworkRoute
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
@@ -724,6 +739,105 @@ export class VaultService {
   async testNetworkRoute(route: NetworkRoute): Promise<SocializeResult<NetworkTestResult>> {
     const result = await this.networkProbe(route)
     return ok(result)
+  }
+
+  async exportBackup(
+    passphrase: string,
+    includeSessions: boolean
+  ): Promise<SocializeResult<BackupExportResult>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.dek || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked to export a backup')
+    }
+    if (!this.backupIo) {
+      return err('INTERNAL_ERROR', 'Backup export is not configured')
+    }
+    if (passphrase.length < MIN_MASTER_PASSWORD_LENGTH) {
+      return err('VALIDATION_ERROR', `Backup passphrase must be at least ${MIN_MASTER_PASSWORD_LENGTH} characters`)
+    }
+
+    try {
+      const serialized = createEncryptedBackup({
+        settings: this.payload.settings,
+        profiles: this.payload.profiles,
+        sessionArchives: this.payload.sessionArchives,
+        dek: this.dek,
+        passphrase,
+        includeSessions,
+        now: this.clock(),
+        kdfParams: this.kdfParams
+      })
+      const result = await this.backupIo.saveBackup(serialized)
+      return ok(result)
+    } catch {
+      return err('INTERNAL_ERROR', 'Failed to export encrypted backup')
+    }
+  }
+
+  async importBackup(passphrase: string): Promise<SocializeResult<BackupImportResult>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.dek || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked to import a backup')
+    }
+    if (!this.backupIo) {
+      return err('INTERNAL_ERROR', 'Backup import is not configured')
+    }
+
+    const serialized = await this.backupIo.openBackup()
+    if (serialized === null) {
+      return ok({ imported: false, includesSessions: false })
+    }
+
+    const decoded = parseAndDecryptBackup({
+      serialized,
+      passphrase,
+      targetDek: this.dek
+    })
+    if (!decoded.ok) {
+      return decoded.reason === 'invalid_passphrase'
+        ? err('INVALID_CREDENTIALS', 'Incorrect backup passphrase or corrupted file')
+        : err('BACKUP_INVALID', 'Selected file is not a valid Socialize backup')
+    }
+
+    await this.viewHost?.destroyAll()
+    await this.sessionStore?.wipeRunDir()
+
+    const nextPayload: VaultPayload = {
+      version: 1,
+      settings: {
+        ...this.payload.settings,
+        ...decoded.data.settings,
+        defaultNetworkRoute:
+          decoded.data.settings.defaultNetworkRoute ?? this.payload.settings.defaultNetworkRoute
+      },
+      profiles: decoded.data.profiles.map((p, idx) => ({ ...p, order: p.order ?? idx })),
+      sessionArchives: decoded.data.sessionArchives
+    }
+
+    this.cachedLocale = nextPayload.settings.locale
+    await this.storage.writeUiPrefs({ locale: this.cachedLocale })
+    await this.persistPayload(nextPayload)
+    this.activeProfileId = null
+
+    const state = this.buildSnapshot(true)
+    this.emitState(state)
+    return ok({
+      imported: true,
+      includesSessions: decoded.data.includesSessions,
+      sourcePlatform: decoded.data.sourcePlatform,
+      state
+    })
+  }
+
+  async checkForUpdates(): Promise<SocializeResult<UpdateCheckResult>> {
+    if (!this.updateChecker) {
+      return ok({
+        currentVersion: '0.1.0',
+        updateAvailable: false,
+        error: 'Update checker is not configured'
+      })
+    }
+    return ok(await this.updateChecker())
   }
 
   private async prepareProfileSessionPath(profileId: string): Promise<string | undefined> {

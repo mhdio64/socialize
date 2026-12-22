@@ -22,7 +22,10 @@ export const IPC_CHANNELS = {
   SET_PROFILE_SUSPENDED: 'socialize:set-profile-suspended',
   SET_PROFILE_PERMISSION: 'socialize:set-profile-permission',
   DELETE_PROFILE: 'socialize:delete-profile',
-  SET_VIEW_BOUNDS: 'socialize:set-view-bounds'
+  SET_VIEW_BOUNDS: 'socialize:set-view-bounds',
+  EXPORT_BACKUP: 'socialize:export-backup',
+  IMPORT_BACKUP: 'socialize:import-backup',
+  CHECK_FOR_UPDATES: 'socialize:check-for-updates'
 } as const
 
 export const IPC_EVENTS = {
@@ -224,6 +227,19 @@ export const setProfilePermissionPayloadSchema = z
 export const deleteProfilePayloadSchema = z
   .object({
     id: profileIdSchema
+  })
+  .strict()
+
+export const exportBackupPayloadSchema = z
+  .object({
+    passphrase: masterPasswordSchema,
+    includeSessions: z.boolean()
+  })
+  .strict()
+
+export const importBackupPayloadSchema = z
+  .object({
+    passphrase: unlockPasswordSchema
   })
   .strict()
 

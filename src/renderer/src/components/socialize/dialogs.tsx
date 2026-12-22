@@ -22,13 +22,16 @@ import { Divider } from '@/components/base/divider/divider'
 import {
   type AccountProfile,
   type AppErrorCode,
+  type BackupExportResult,
+  type BackupImportResult,
   type Locale,
   type NetworkRoute,
   type NetworkTestResult,
   type PermissionKind,
   type PlatformId,
   SUPPORTED_PLATFORMS,
-  type TelegramClientVariant
+  type TelegramClientVariant,
+  type UpdateCheckResult
 } from '@shared/types'
 import type { UiCopy } from '../../lib/i18n'
 import { PlatformIcon } from './profile-icon'
@@ -366,6 +369,14 @@ interface SecuritySettingsModalProps {
   onUpdateDefaultRoute: (route: NetworkRoute) => Promise<AppErrorCode | null>
   onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
   onToggleQuickUnlock: (enabled: boolean) => Promise<AppErrorCode | null>
+  onExportBackup: (
+    passphrase: string,
+    includeSessions: boolean
+  ) => Promise<{ ok: true; data: BackupExportResult } | { ok: false; code: AppErrorCode }>
+  onImportBackup: (
+    passphrase: string
+  ) => Promise<{ ok: true; data: BackupImportResult } | { ok: false; code: AppErrorCode }>
+  onCheckForUpdates: () => Promise<UpdateCheckResult | null>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AppErrorCode | null>
   onOpenWipe: () => void
 }
@@ -386,9 +397,17 @@ export function SecuritySettingsModal({
   onUpdateDefaultRoute,
   onTestRoute,
   onToggleQuickUnlock,
+  onExportBackup,
+  onImportBackup,
+  onCheckForUpdates,
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
+  const [backupPassphrase, setBackupPassphrase] = useState('')
+  const [includeSessions, setIncludeSessions] = useState(false)
+  const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string; notice?: string } | null>(null)
+  const [updateStatus, setUpdateStatus] = useState<UpdateCheckResult | null>(null)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [routeDraft, setRouteDraft] = useState<NetworkRouteDraft>(() =>
     routeToDraft(defaultNetworkRoute, false)
   )
@@ -634,6 +653,119 @@ export function SecuritySettingsModal({
             </Button>
           </div>
         </form>
+
+        <Divider />
+
+        <div className="flex flex-col gap-3">
+          <p className="text-body-medium text-text-primary">{t.backupHeading}</p>
+          <p className="text-body-2-regular text-text-secondary">{t.backupDescription}</p>
+          <Input
+            label={t.backupPassphraseLabel}
+            type="password"
+            inputDir="ltr"
+            placeholder={t.backupPassphrasePlaceholder}
+            value={backupPassphrase}
+            onChange={(val) => {
+              setBackupPassphrase(val)
+              if (backupStatus) setBackupStatus(null)
+            }}
+          />
+          <Checkbox isSelected={includeSessions} onChange={setIncludeSessions}>
+            {t.backupIncludeSessions}
+          </Checkbox>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={backupPassphrase.length < 8}
+              onClick={async () => {
+                setBackupStatus(null)
+                const res = await onExportBackup(backupPassphrase, includeSessions)
+                if (!res.ok) {
+                  setBackupStatus({ kind: 'error', text: t.errors[res.code] })
+                } else if (res.data.saved) {
+                  setBackupStatus({ kind: 'success', text: t.backupExportedSuccess })
+                }
+              }}
+            >
+              {t.exportBackupButton}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={!backupPassphrase}
+              onClick={async () => {
+                setBackupStatus(null)
+                const res = await onImportBackup(backupPassphrase)
+                if (!res.ok) {
+                  setBackupStatus({ kind: 'error', text: t.errors[res.code] })
+                } else if (res.data.imported) {
+                  setBackupStatus({
+                    kind: 'success',
+                    text: t.backupImportedSuccess,
+                    notice: res.data.includesSessions ? t.backupSessionsNotice : undefined
+                  })
+                }
+              }}
+            >
+              {t.importBackupButton}
+            </Button>
+          </div>
+          {backupStatus && (
+            <div className="flex flex-col gap-1.5">
+              <p
+                className={
+                  backupStatus.kind === 'error'
+                    ? 'text-body-2-medium text-text-error-primary'
+                    : 'text-body-2-medium text-status-lime-text'
+                }
+                role={backupStatus.kind === 'error' ? 'alert' : undefined}
+              >
+                {backupStatus.text}
+              </p>
+              {backupStatus.notice && (
+                <p className="rounded-xl border border-separator-border bg-status-yellow-background/40 p-2.5 text-caption-1-medium text-text-secondary">
+                  {backupStatus.notice}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        <Divider />
+
+        <div className="flex flex-col gap-2">
+          <p className="text-body-medium text-text-primary">{t.updatesHeading}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={checkingUpdates}
+              onClick={async () => {
+                setCheckingUpdates(true)
+                try {
+                  setUpdateStatus(await onCheckForUpdates())
+                } finally {
+                  setCheckingUpdates(false)
+                }
+              }}
+            >
+              {checkingUpdates ? t.checkingUpdates : t.checkUpdatesButton}
+            </Button>
+            {updateStatus && (
+              <span className="text-body-2-regular text-text-secondary">
+                {updateStatus.error
+                  ? updateStatus.error
+                  : updateStatus.updateAvailable && updateStatus.latestVersion
+                    ? t.updateAvailableLabel(updateStatus.latestVersion)
+                    : t.upToDateLabel(updateStatus.currentVersion)}
+              </span>
+            )}
+          </div>
+        </div>
 
         <Divider />
 

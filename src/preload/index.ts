@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS, IPC_EVENTS } from '@shared/ipc'
 import type {
   AppStateSnapshot,
+  BackupExportResult,
+  BackupImportResult,
   CreateProfileInput,
   Locale,
   NetworkRoute,
@@ -11,6 +13,7 @@ import type {
   SetupVaultResult,
   SocializeBridge,
   SocializeResult,
+  UpdateCheckResult,
   UpdateProfileInput,
   VaultSettings,
   ViewBounds
@@ -105,6 +108,18 @@ const bridge: SocializeBridge = {
     >,
   setViewBounds: (bounds: ViewBounds) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_VIEW_BOUNDS, bounds) as Promise<SocializeResult<null>>,
+  exportBackup: (passphrase: string, includeSessions: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.EXPORT_BACKUP, { passphrase, includeSessions }) as Promise<
+      SocializeResult<BackupExportResult>
+    >,
+  importBackup: (passphrase: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.IMPORT_BACKUP, { passphrase }) as Promise<
+      SocializeResult<BackupImportResult>
+    >,
+  checkForUpdates: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.CHECK_FOR_UPDATES) as Promise<
+      SocializeResult<UpdateCheckResult>
+    >,
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: AppStateSnapshot) => {
       listener(snapshot)

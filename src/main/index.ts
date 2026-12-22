@@ -1,5 +1,6 @@
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, Notification, powerMonitor, safeStorage, systemPreferences, type Tray } from 'electron'
+import { app, BrowserWindow, dialog, Notification, powerMonitor, safeStorage, systemPreferences, type Tray } from 'electron'
 import { IPC_EVENTS } from '@shared/ipc'
 import type { AppStateSnapshot } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
@@ -9,6 +10,7 @@ import { AutoLockController } from './security/auto-lock'
 import { ElectronSafeStorageKeychain } from './security/os-keychain'
 import { NotificationCoordinator } from './notifications/notification-manager'
 import { createSystemTray } from './tray/system-tray'
+import { checkGitHubReleases } from './updates/update-checker'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
@@ -163,6 +165,36 @@ if (!gotSingleInstanceLock) {
       viewHost,
       sessionStore,
       keychain,
+      backupIo: {
+        saveBackup: async (serialized) => {
+          const result = await dialog.showSaveDialog(mainWindow ?? undefined!, {
+            title: 'Export Encrypted Vault Backup',
+            defaultPath: join(app.getPath('documents'), 'socialize-backup.svb'),
+            filters: [{ name: 'Socialize Encrypted Backup', extensions: ['svb'] }]
+          })
+          if (result.canceled || !result.filePath) {
+            return { saved: false }
+          }
+          await writeFile(result.filePath, serialized, { encoding: 'utf8', mode: 0o600 })
+          return { saved: true, filePath: result.filePath }
+        },
+        openBackup: async () => {
+          const result = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+            title: 'Import Encrypted Vault Backup',
+            properties: ['openFile'],
+            filters: [{ name: 'Socialize Encrypted Backup', extensions: ['svb'] }]
+          })
+          if (result.canceled || result.filePaths.length === 0) {
+            return null
+          }
+          return readFile(result.filePaths[0], 'utf8')
+        }
+      },
+      updateChecker: () =>
+        checkGitHubReleases({
+          currentVersion: app.getVersion(),
+          repo: 'mhdio64/socialize'
+        }),
       onStateChanged: broadcastState
     })
 

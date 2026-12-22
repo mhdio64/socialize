@@ -404,6 +404,26 @@ export default function App() {
     }
   }
 
+  const handleExportBackup = async (passphrase: string, includeSessions: boolean) => {
+    const res = await window.socialize.exportBackup(passphrase, includeSessions)
+    if (res.ok) return { ok: true as const, data: res.data }
+    return { ok: false as const, code: res.error.code }
+  }
+
+  const handleImportBackup = async (passphrase: string) => {
+    const res = await window.socialize.importBackup(passphrase)
+    if (res.ok) {
+      if (res.data.state) setSnapshot(res.data.state)
+      return { ok: true as const, data: res.data }
+    }
+    return { ok: false as const, code: res.error.code }
+  }
+
+  const handleCheckForUpdates = async () => {
+    const res = await window.socialize.checkForUpdates()
+    return res.ok ? res.data : null
+  }
+
   const handleUpdateDefaultRoute = async (
     defaultNetworkRoute: NetworkRoute
   ): Promise<AppErrorCode | null> => {
@@ -886,6 +906,9 @@ export default function App() {
               onUpdateDefaultRoute={handleUpdateDefaultRoute}
               onTestRoute={handleTestRoute}
               onToggleQuickUnlock={handleToggleQuickUnlock}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+              onCheckForUpdates={handleCheckForUpdates}
               onChangePassword={handleChangePassword}
               onOpenWipe={() => setWipeOpen(true)}
             />

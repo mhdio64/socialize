@@ -36,6 +36,26 @@ export interface NetworkTestResult {
   error?: string
 }
 
+export interface BackupExportResult {
+  saved: boolean
+  filePath?: string
+}
+
+export interface BackupImportResult {
+  imported: boolean
+  includesSessions: boolean
+  sourcePlatform?: string
+  state?: AppStateSnapshot
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string
+  latestVersion?: string
+  updateAvailable: boolean
+  releaseUrl?: string
+  error?: string
+}
+
 export type VaultStatus =
   | 'uninitialized'
   | 'awaiting_recovery_confirmation'
@@ -101,6 +121,7 @@ export type AppErrorCode =
   | 'VAULT_NOT_INITIALIZED'
   | 'VAULT_LOCKED'
   | 'VAULT_CORRUPTED'
+  | 'BACKUP_INVALID'
   | 'KEYCHAIN_UNAVAILABLE'
   | 'PROFILE_NOT_FOUND'
   | 'INTERNAL_ERROR'
@@ -168,6 +189,12 @@ export interface SocializeBridge {
   ) => Promise<SocializeResult<AppStateSnapshot>>
   deleteProfile: (id: string) => Promise<SocializeResult<AppStateSnapshot>>
   setViewBounds: (bounds: ViewBounds) => Promise<SocializeResult<null>>
+  exportBackup: (
+    passphrase: string,
+    includeSessions: boolean
+  ) => Promise<SocializeResult<BackupExportResult>>
+  importBackup: (passphrase: string) => Promise<SocializeResult<BackupImportResult>>
+  checkForUpdates: () => Promise<SocializeResult<UpdateCheckResult>>
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void
   onBadgesChanged: (listener: (counts: Record<string, number>) => void) => () => void
 }

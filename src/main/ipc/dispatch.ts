@@ -5,6 +5,8 @@ import {
   createProfilePayloadSchema,
   deleteProfilePayloadSchema,
   emptyPayloadSchema,
+  exportBackupPayloadSchema,
+  importBackupPayloadSchema,
   reorderProfilesPayloadSchema,
   resetWithRecoveryPayloadSchema,
   selectProfilePayloadSchema,
@@ -199,6 +201,27 @@ export async function dispatchIpcRequest(
           return validationError('Invalid view bounds payload')
         }
         return service.setViewBounds(parsed.data)
+      }
+      case IPC_CHANNELS.EXPORT_BACKUP: {
+        const parsed = exportBackupPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid export payload')
+        }
+        return await service.exportBackup(parsed.data.passphrase, parsed.data.includeSessions)
+      }
+      case IPC_CHANNELS.IMPORT_BACKUP: {
+        const parsed = importBackupPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid import payload')
+        }
+        return await service.importBackup(parsed.data.passphrase)
+      }
+      case IPC_CHANNELS.CHECK_FOR_UPDATES: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for check-for-updates')
+        }
+        return await service.checkForUpdates()
       }
       default:
         return validationError('Unknown IPC channel')

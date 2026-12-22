@@ -37,6 +37,21 @@ export interface UiCopy {
   quickUnlockUnavailable: string
   notificationPrivacyHeading: string
   notificationPrivacyToggle: string
+  backupHeading: string
+  backupDescription: string
+  backupPassphraseLabel: string
+  backupPassphrasePlaceholder: string
+  backupIncludeSessions: string
+  exportBackupButton: string
+  importBackupButton: string
+  backupExportedSuccess: string
+  backupImportedSuccess: string
+  backupSessionsNotice: string
+  updatesHeading: string
+  checkUpdatesButton: string
+  checkingUpdates: string
+  upToDateLabel: (version: string) => string
+  updateAvailableLabel: (latest: string) => string
   unlocking: string
   lockNowButton: string
   showPassword: string
@@ -192,6 +207,23 @@ export const COPY: Record<Locale, UiCopy> = {
     quickUnlockUnavailable: 'Keychain امن روی این سیستم‌عامل در دسترس نیست؛ فقط Master Password استفاده می‌شود.',
     notificationPrivacyHeading: 'اعلان‌ها و حریم خصوصی',
     notificationPrivacyToggle: 'مخفی کردن نام فرستنده و متن پیام در اعلان‌های دسکتاپ (Privacy Mode)',
+    backupHeading: 'پشتیبان‌گیری دستی و رمزنگاری‌شده',
+    backupDescription:
+      'خروجی و بازیابی فایل پشتیبان لوکال با رمز عبور مجزا (شامل Account Profileها، Network Route و تنظیمات).',
+    backupPassphraseLabel: 'رمز فایل پشتیبان',
+    backupPassphrasePlaceholder: 'حداقل ۸ کاراکتر',
+    backupIncludeSessions: 'شامل آرشیو Sessionها (برای بازیابی روی همان سیستم‌عامل)',
+    exportBackupButton: 'خروجی پشتیبان (Export)',
+    importBackupButton: 'بازیابی پشتیبان (Import)',
+    backupExportedSuccess: 'فایل پشتیبان رمزنگاری‌شده با موفقیت ذخیره شد.',
+    backupImportedSuccess: 'فایل پشتیبان با موفقیت بازیابی شد.',
+    backupSessionsNotice:
+      'توجه: پس از انتقال Sessionها به دستگاه یا IP جدید، برخی پلتفرم‌ها ممکن است دوباره ورود یا 2FA بخواهند.',
+    updatesHeading: 'بررسی دستی آپدیت',
+    checkUpdatesButton: 'بررسی آپدیت',
+    checkingUpdates: 'در حال بررسی...',
+    upToDateLabel: (version) => `نسخه فعلی (${version}) به‌روز است.`,
+    updateAvailableLabel: (latest) => `نسخه جدید ${latest} روی GitHub Releases موجود است.`,
     unlocking: 'در حال بررسی...',
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
@@ -315,6 +347,7 @@ export const COPY: Record<Locale, UiCopy> = {
       VAULT_NOT_INITIALIZED: 'Vault هنوز راه‌اندازی نشده است.',
       VAULT_LOCKED: 'ابتدا باید قفل Vault باز شود.',
       VAULT_CORRUPTED: 'فایل Vault معتبر نیست یا آسیب دیده است.',
+      BACKUP_INVALID: 'فایل انتخاب‌شده یک پشتیبان معتبر نیست.',
       KEYCHAIN_UNAVAILABLE: 'Keychain امن روی این سیستم‌عامل در دسترس نیست.',
       PROFILE_NOT_FOUND: 'Account Profile مورد نظر پیدا نشد.',
       INTERNAL_ERROR: 'خطای غیرمنتظره‌ای رخ داد. دوباره تلاش کنید.'
@@ -361,6 +394,23 @@ export const COPY: Record<Locale, UiCopy> = {
     quickUnlockUnavailable: 'Secure OS keychain is unavailable here; using Master Password only.',
     notificationPrivacyHeading: 'Notifications & privacy',
     notificationPrivacyToggle: 'Hide sender names and message previews in OS notifications (Privacy Mode)',
+    backupHeading: 'Encrypted local backup',
+    backupDescription:
+      'Export or import a passphrase-protected backup file containing Account Profiles, Network Routes, and settings.',
+    backupPassphraseLabel: 'Backup passphrase',
+    backupPassphrasePlaceholder: 'At least 8 characters',
+    backupIncludeSessions: 'Include Session archives (same OS)',
+    exportBackupButton: 'Export backup',
+    importBackupButton: 'Import backup',
+    backupExportedSuccess: 'Encrypted backup saved successfully.',
+    backupImportedSuccess: 'Backup imported successfully.',
+    backupSessionsNotice:
+      'Notice: Platforms may still prompt for fresh login or 2FA after moving Session archives across devices or IPs.',
+    updatesHeading: 'Manual update check',
+    checkUpdatesButton: 'Check for updates',
+    checkingUpdates: 'Checking...',
+    upToDateLabel: (version) => `You are up to date (v${version}).`,
+    updateAvailableLabel: (latest) => `Update available: v${latest} on GitHub Releases.`,
     unlocking: 'Verifying...',
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',
@@ -484,6 +534,7 @@ export const COPY: Record<Locale, UiCopy> = {
       VAULT_NOT_INITIALIZED: 'Vault has not been initialized yet.',
       VAULT_LOCKED: 'Vault must be unlocked first.',
       VAULT_CORRUPTED: 'The Vault file is corrupted or invalid.',
+      BACKUP_INVALID: 'Selected file is not a valid Socialize backup.',
       KEYCHAIN_UNAVAILABLE: 'Secure OS keychain is unavailable on this device.',
       PROFILE_NOT_FOUND: 'Account Profile not found.',
       INTERNAL_ERROR: 'An unexpected error occurred. Please try again.'
