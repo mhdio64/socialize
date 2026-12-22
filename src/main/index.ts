@@ -94,6 +94,10 @@ if (!gotSingleInstanceLock) {
       appName: app.getName(),
       onManualLockShortcut: () => {
         void autoLock?.trigger('manual')
+      },
+      getProfilePermissions: (profileId) => vaultService?.getProfilePermissions(profileId) ?? {},
+      onSaveProfilePermission: async (profileId, permission, decision) => {
+        await vaultService?.setProfilePermission(profileId, permission, decision)
       }
     })
 

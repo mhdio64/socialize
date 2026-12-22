@@ -14,6 +14,10 @@ export type TelegramClientVariant = 'webk' | 'weba'
 
 export type ProxyProtocol = 'http' | 'socks5'
 
+export type PermissionKind = 'camera' | 'microphone' | 'screen' | 'geolocation'
+
+export type PermissionDecision = 'allow' | 'deny'
+
 export type NetworkRoute =
   | { mode: 'direct' }
   | { mode: 'system' }
@@ -57,6 +61,7 @@ export interface AccountProfile {
   networkRoute?: NetworkRoute
   localeOverride?: string
   timezoneOverride?: string
+  permissions?: Partial<Record<PermissionKind, PermissionDecision>>
   order: number
   suspended: boolean
   createdAt: number
@@ -148,6 +153,11 @@ export interface SocializeBridge {
   reorderProfiles: (orderedIds: string[]) => Promise<SocializeResult<AppStateSnapshot>>
   selectProfile: (id: string | null) => Promise<SocializeResult<AppStateSnapshot>>
   setProfileSuspended: (id: string, suspended: boolean) => Promise<SocializeResult<AppStateSnapshot>>
+  setProfilePermission: (
+    id: string,
+    permission: PermissionKind,
+    decision: PermissionDecision | null
+  ) => Promise<SocializeResult<AppStateSnapshot>>
   deleteProfile: (id: string) => Promise<SocializeResult<AppStateSnapshot>>
   setViewBounds: (bounds: ViewBounds) => Promise<SocializeResult<null>>
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void

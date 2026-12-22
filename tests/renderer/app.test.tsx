@@ -6,6 +6,8 @@ import type {
   AppStateSnapshot,
   CreateProfileInput,
   Locale,
+  PermissionDecision,
+  PermissionKind,
   SocializeBridge,
   UpdateProfileInput
 } from '@shared/types'
@@ -183,6 +185,19 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
       }
       return { ok: true as const, data: state }
     }),
+    setProfilePermission: vi.fn(
+      async (id: string, permission: PermissionKind, decision: PermissionDecision | null) => {
+        const profiles = (state.profiles ?? []).map((p) => {
+          if (p.id !== id) return p
+          const nextPermissions = { ...(p.permissions ?? {}) }
+          if (decision === null) delete nextPermissions[permission]
+          else nextPermissions[permission] = decision
+          return { ...p, permissions: nextPermissions }
+        })
+        state = { ...unlockedState(), profiles }
+        return { ok: true as const, data: state }
+      }
+    ),
     deleteProfile: vi.fn(async (id: string) => {
       const profiles = (state.profiles ?? []).filter((p) => p.id !== id)
       state = {

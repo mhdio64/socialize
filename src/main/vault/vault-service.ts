@@ -6,6 +6,8 @@ import {
   type Locale,
   type NetworkRoute,
   type NetworkTestResult,
+  type PermissionDecision,
+  type PermissionKind,
   type SetupVaultResult,
   type SocializeResult,
   type UiPrefs,
@@ -801,6 +803,51 @@ export class VaultService {
     })
 
     return ok(this.buildSnapshot(true))
+  }
+
+  getProfilePermissions(profileId: string): Partial<Record<PermissionKind, PermissionDecision>> {
+    const profile = this.payload?.profiles.find((p) => p.id === profileId)
+    return profile?.permissions ? { ...profile.permissions } : {}
+  }
+
+  async setProfilePermission(
+    id: string,
+    permission: PermissionKind,
+    decision: PermissionDecision | null
+  ): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const index = this.payload.profiles.findIndex((p) => p.id === id)
+    if (index === -1) {
+      return err('PROFILE_NOT_FOUND', 'Account Profile not found')
+    }
+
+    const current = this.payload.profiles[index]
+    const nextPermissions = { ...(current.permissions ?? {}) }
+    if (decision === null) {
+      delete nextPermissions[permission]
+    } else {
+      nextPermissions[permission] = decision
+    }
+
+    const updated: AccountProfile = {
+      ...current,
+      permissions: nextPermissions,
+      updatedAt: this.clock()
+    }
+    const nextProfiles = [...this.payload.profiles]
+    nextProfiles[index] = updated
+    await this.persistPayload({
+      ...this.payload,
+      profiles: nextProfiles
+    })
+
+    const snapshot = this.buildSnapshot(true)
+    this.emitState(snapshot)
+    return ok(snapshot)
   }
 
   async deleteProfile(id: string): Promise<SocializeResult<AppStateSnapshot>> {

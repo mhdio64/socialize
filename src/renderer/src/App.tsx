@@ -35,6 +35,7 @@ import {
   type Locale,
   type NetworkRoute,
   type NetworkTestResult,
+  type PermissionKind,
   type PlatformId,
   SUPPORTED_PLATFORMS,
   type TelegramClientVariant
@@ -464,6 +465,15 @@ export default function App() {
     if (res.ok) setSnapshot(res.data)
   }
 
+  const handleRevokePermission = async (profileId: string, permission: PermissionKind) => {
+    const res = await window.socialize.setProfilePermission(profileId, permission, null)
+    if (res.ok) {
+      setSnapshot(res.data)
+      const updated = res.data.profiles?.find((p) => p.id === profileId) ?? null
+      setEditingProfile(updated)
+    }
+  }
+
   const resolvedError = inlineError ?? (errorCode ? t.errors[errorCode] : null)
   const strength = getPasswordStrength(password)
 
@@ -803,6 +813,7 @@ export default function App() {
               t={t}
               onSubmit={handleUpdateProfile}
               onTestRoute={handleTestRoute}
+              onRevokePermission={handleRevokePermission}
             />
 
             <DeleteProfileDialog

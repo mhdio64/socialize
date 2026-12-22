@@ -6,6 +6,8 @@ import type {
   Locale,
   NetworkRoute,
   NetworkTestResult,
+  PermissionDecision,
+  PermissionKind,
   SetupVaultResult,
   SocializeBridge,
   SocializeResult,
@@ -75,6 +77,14 @@ const bridge: SocializeBridge = {
     >,
   setProfileSuspended: (id: string, suspended: boolean) =>
     ipcRenderer.invoke(IPC_CHANNELS.SET_PROFILE_SUSPENDED, { id, suspended }) as Promise<
+      SocializeResult<AppStateSnapshot>
+    >,
+  setProfilePermission: (
+    id: string,
+    permission: PermissionKind,
+    decision: PermissionDecision | null
+  ) =>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_PROFILE_PERMISSION, { id, permission, decision }) as Promise<
       SocializeResult<AppStateSnapshot>
     >,
   deleteProfile: (id: string) =>

@@ -16,6 +16,7 @@ import {
 import { Button } from '@/components/base/buttons/button'
 import { Input } from '@/components/base/input/input'
 import { Select, SelectItem } from '@/components/base/select/select'
+import { Chip } from '@/components/base/badges/chip'
 import { Divider } from '@/components/base/divider/divider'
 import {
   type AccountProfile,
@@ -23,6 +24,7 @@ import {
   type Locale,
   type NetworkRoute,
   type NetworkTestResult,
+  type PermissionKind,
   type PlatformId,
   SUPPORTED_PLATFORMS,
   type TelegramClientVariant
@@ -53,6 +55,7 @@ interface ProfileFormModalProps {
     timezoneOverride?: string | null
   }) => Promise<AppErrorCode | null>
   onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
+  onRevokePermission?: (profileId: string, permission: PermissionKind) => Promise<void>
 }
 
 export function ProfileFormModal({
@@ -64,7 +67,8 @@ export function ProfileFormModal({
   locale,
   t,
   onSubmit,
-  onTestRoute
+  onTestRoute,
+  onRevokePermission
 }: ProfileFormModalProps) {
   const [platform, setPlatform] = useState<PlatformId>(initialPlatform)
   const [label, setLabel] = useState('')
@@ -221,6 +225,44 @@ export function ProfileFormModal({
             />
           </div>
           <p className="text-caption-1-medium text-text-tertiary">{t.manualRegionHint}</p>
+
+          {mode === 'edit' &&
+            initialProfile?.permissions &&
+            Object.keys(initialProfile.permissions).length > 0 && (
+              <>
+                <Divider />
+                <div className="flex flex-col gap-2">
+                  <p className="text-body-2-medium text-text-primary">{t.permissionsHeading}</p>
+                  <div className="flex flex-col gap-1.5">
+                    {(Object.entries(initialProfile.permissions) as Array<
+                      [PermissionKind, 'allow' | 'deny']
+                    >).map(([permission, decision]) => (
+                      <div
+                        key={permission}
+                        className="flex items-center justify-between gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-3 py-2"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="text-body-2-medium text-text-primary">
+                            {t.permissionLabels[permission]}
+                          </span>
+                          <Chip variant="caption" color={decision === 'allow' ? 'lime' : 'rose'}>
+                            {decision === 'allow' ? t.permissionAllowed : t.permissionDenied}
+                          </Chip>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => void onRevokePermission?.(initialProfile.id, permission)}
+                        >
+                          {t.revokeButton}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
         </ModalBody>
         <ModalFooter>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>

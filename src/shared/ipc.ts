@@ -17,6 +17,7 @@ export const IPC_CHANNELS = {
   REORDER_PROFILES: 'socialize:reorder-profiles',
   SELECT_PROFILE: 'socialize:select-profile',
   SET_PROFILE_SUSPENDED: 'socialize:set-profile-suspended',
+  SET_PROFILE_PERMISSION: 'socialize:set-profile-permission',
   DELETE_PROFILE: 'socialize:delete-profile',
   SET_VIEW_BOUNDS: 'socialize:set-view-bounds'
 } as const
@@ -200,6 +201,18 @@ export const setProfileSuspendedPayloadSchema = z
   .object({
     id: profileIdSchema,
     suspended: z.boolean()
+  })
+  .strict()
+
+export const permissionKindSchema = z.enum(['camera', 'microphone', 'screen', 'geolocation'])
+
+export const permissionDecisionSchema = z.enum(['allow', 'deny'])
+
+export const setProfilePermissionPayloadSchema = z
+  .object({
+    id: profileIdSchema,
+    permission: permissionKindSchema,
+    decision: permissionDecisionSchema.nullable()
   })
   .strict()
 

@@ -82,6 +82,16 @@ export interface UiCopy {
   routeChipDirect: string
   routeChipSystem: string
   routeChipProxy: string
+  permissionsHeading: string
+  permissionAllowed: string
+  permissionDenied: string
+  revokeButton: string
+  permissionLabels: {
+    camera: string
+    microphone: string
+    screen: string
+    geolocation: string
+  }
   changePasswordHeading: string
   currentPasswordLabel: string
   changePasswordButton: string
@@ -220,6 +230,16 @@ export const COPY: Record<Locale, UiCopy> = {
     routeChipDirect: 'Direct',
     routeChipSystem: 'System',
     routeChipProxy: 'Proxy',
+    permissionsHeading: 'مجوزهای ذخیره‌شده این اکانت',
+    permissionAllowed: 'مجاز',
+    permissionDenied: 'مسدود',
+    revokeButton: 'لغو مجوز',
+    permissionLabels: {
+      camera: 'دوربین',
+      microphone: 'میکروفون',
+      screen: 'اشتراک صفحه',
+      geolocation: 'موقعیت مکانی'
+    },
     changePasswordHeading: 'تغییر Master Password',
     currentPasswordLabel: 'Master Password فعلی',
     changePasswordButton: 'به‌روزرسانی رمز عبور',
@@ -369,6 +389,16 @@ export const COPY: Record<Locale, UiCopy> = {
     routeChipDirect: 'Direct',
     routeChipSystem: 'System',
     routeChipProxy: 'Proxy',
+    permissionsHeading: 'Saved permissions',
+    permissionAllowed: 'Allowed',
+    permissionDenied: 'Denied',
+    revokeButton: 'Revoke',
+    permissionLabels: {
+      camera: 'Camera',
+      microphone: 'Microphone',
+      screen: 'Screen sharing',
+      geolocation: 'Location'
+    },
     changePasswordHeading: 'Change Master Password',
     currentPasswordLabel: 'Current Master Password',
     changePasswordButton: 'Update Password',

@@ -1,11 +1,31 @@
-import { WebContentsView, session, type BrowserWindow, type Session } from 'electron'
-import type { AccountProfile, NetworkRoute, ViewBounds } from '@shared/types'
+import {
+  WebContentsView,
+  app,
+  dialog,
+  session,
+  shell,
+  type BrowserWindow,
+  type Session
+} from 'electron'
+import type {
+  AccountProfile,
+  NetworkRoute,
+  PermissionDecision,
+  PermissionKind,
+  ViewBounds
+} from '@shared/types'
 import {
   buildAcceptLanguageHeader,
   buildElectronProxyConfig,
   getWebRtcPolicyForRoute,
   isMatchingProxyAuth
 } from '../network/network-route'
+import {
+  buildDownloadSavePath,
+  classifyNavigationTarget,
+  evaluatePermissionRequest,
+  mapElectronPermission
+} from './security-policy'
 import { sanitizeUserAgent } from './user-agent'
 
 export interface ProfileRuntimePolicy {
@@ -35,6 +55,7 @@ interface MountedViewEntry {
   profileSession: Session
   partitionId: string
   currentUrl: string
+  profileLabel: string
   usesCustomPath: boolean
   runtime: ProfileRuntimePolicy
 }
@@ -51,6 +72,12 @@ export interface ElectronProfileViewHostOptions {
   getWindow: () => BrowserWindow | null
   appName?: string
   onManualLockShortcut?: () => void
+  getProfilePermissions?: (profileId: string) => Partial<Record<PermissionKind, PermissionDecision>>
+  onSaveProfilePermission?: (
+    profileId: string,
+    permission: PermissionKind,
+    decision: PermissionDecision
+  ) => Promise<void> | void
 }
 
 function isManualLockShortcut(input: Electron.Input): boolean {
@@ -63,6 +90,8 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   private readonly getWindow: () => BrowserWindow | null
   private readonly appName: string
   private readonly onManualLockShortcut?: () => void
+  private readonly getProfilePermissions?: ElectronProfileViewHostOptions['getProfilePermissions']
+  private readonly onSaveProfilePermission?: ElectronProfileViewHostOptions['onSaveProfilePermission']
   private readonly views = new Map<string, MountedViewEntry>()
   private activeProfileId: string | null = null
   private lastBounds: ViewBounds = { ...DEFAULT_BOUNDS }
@@ -71,6 +100,8 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     this.getWindow = options.getWindow
     this.appName = options.appName ?? 'Socialize'
     this.onManualLockShortcut = options.onManualLockShortcut
+    this.getProfilePermissions = options.getProfilePermissions
+    this.onSaveProfilePermission = options.onSaveProfilePermission
   }
 
   private async applyRuntimeToEntry(
@@ -98,6 +129,110 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
           }
         : null
     )
+  }
+
+  private wireSecurityPolicies(profileId: string, entry: MountedViewEntry): void {
+    const { profileSession, view } = entry
+
+    // Deny silent clipboard reads and persist explicit per-profile hardware consent.
+    profileSession.setPermissionCheckHandler((_webContents, permission, _requestingOrigin, details) => {
+      const savedPermissions = this.getProfilePermissions?.(profileId)
+      const resolution = evaluatePermissionRequest({
+        permission,
+        mediaTypes: details.mediaType ? [details.mediaType] : undefined,
+        hasUserGesture: false,
+        savedPermissions
+      })
+      return resolution === 'allow'
+    })
+
+    profileSession.setPermissionRequestHandler(
+      async (_webContents, permission, callback, details) => {
+        const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined
+        const hasUserGesture = Boolean(
+          'isMainFrame' in details && details.isMainFrame
+            ? (details as { userGesture?: boolean }).userGesture
+            : false
+        )
+        const savedPermissions = this.getProfilePermissions?.(profileId)
+        const resolution = evaluatePermissionRequest({
+          permission,
+          mediaTypes,
+          hasUserGesture,
+          savedPermissions
+        })
+
+        if (resolution === 'allow') {
+          callback(true)
+          return
+        }
+        if (resolution === 'deny') {
+          callback(false)
+          return
+        }
+
+        const mapped = mapElectronPermission(permission, mediaTypes)
+        const parentWin = this.getWindow()
+        const response = await dialog.showMessageBox(parentWin ?? undefined!, {
+          type: 'question',
+          buttons: ['Allow', 'Deny'],
+          defaultId: 1,
+          cancelId: 1,
+          title: 'Permission request',
+          message: `"${entry.profileLabel}" is requesting ${mapped === 'other' ? permission : mapped} access.`,
+          detail: 'Your decision is saved in your encrypted Vault for this Account Profile only.'
+        })
+
+        const decision: PermissionDecision = response.response === 0 ? 'allow' : 'deny'
+        if (mapped !== 'clipboard-read' && mapped !== 'other') {
+          await this.onSaveProfilePermission?.(profileId, mapped, decision)
+        }
+        callback(decision === 'allow')
+      }
+    )
+
+    // Always prompt Save Dialog in OS Downloads and never auto-open downloaded files.
+    profileSession.on('will-download', (_event, item) => {
+      const downloadsDir = app.getPath('downloads')
+      item.setSaveDialogOptions({
+        defaultPath: buildDownloadSavePath(downloadsDir, item.getFilename())
+      })
+    })
+
+    // Same-origin / allowlisted OAuth popups inherit this exact Session & Network Route;
+    // other external HTTP(S) links open in the OS default browser.
+    view.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+      const action = classifyNavigationTarget(targetUrl, entry.currentUrl)
+      if (action === 'same-session-popup') {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 520,
+            height: 680,
+            autoHideMenuBar: true,
+            webPreferences: {
+              session: profileSession,
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+              webSecurity: true,
+              allowRunningInsecureContent: false
+            }
+          }
+        }
+      }
+      if (action === 'external-browser') {
+        void shell.openExternal(targetUrl)
+      }
+      return { action: 'deny' }
+    })
+
+    view.webContents.on('will-navigate', (event, targetUrl) => {
+      const action = classifyNavigationTarget(targetUrl, entry.currentUrl)
+      if (action === 'block') {
+        event.preventDefault()
+      }
+    })
   }
 
   private async getOrCreateEntry(
@@ -137,13 +272,14 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       profileSession,
       partitionId: profile.partitionId,
       currentUrl: url,
+      profileLabel: profile.label,
       usesCustomPath,
       runtime
     }
 
-    // Apply proxy & WebRTC policy BEFORE issuing the first navigation request
-    // so proxied Account Profiles never leak traffic over Direct.
+    // Apply proxy, WebRTC, and browser security policies BEFORE first navigation.
     await this.applyRuntimeToEntry(entry, runtime)
+    this.wireSecurityPolicies(profile.id, entry)
 
     view.webContents.on('login', (event, _request, authInfo, callback) => {
       if (
@@ -160,13 +296,6 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       if (isManualLockShortcut(input)) {
         event.preventDefault()
         this.onManualLockShortcut?.()
-      }
-    })
-
-    // Basic navigation hardening; full OAuth child-window routing arrives in #7.
-    view.webContents.on('will-navigate', (event, targetUrl) => {
-      if (targetUrl.startsWith('file://')) {
-        event.preventDefault()
       }
     })
 
@@ -204,7 +333,8 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     sessionPath?: string,
     runtime?: ProfileRuntimePolicy
   ): Promise<void> {
-    await this.getOrCreateEntry(profile, url, sessionPath, runtime)
+    const entry = await this.getOrCreateEntry(profile, url, sessionPath, runtime)
+    entry.profileLabel = profile.label
     this.activeProfileId = profile.id
     this.syncAttachedView()
   }

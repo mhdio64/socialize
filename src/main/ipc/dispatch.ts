@@ -9,6 +9,7 @@ import {
   resetWithRecoveryPayloadSchema,
   selectProfilePayloadSchema,
   setLocalePayloadSchema,
+  setProfilePermissionPayloadSchema,
   setProfileSuspendedPayloadSchema,
   setupVaultPayloadSchema,
   testNetworkRoutePayloadSchema,
@@ -152,6 +153,17 @@ export async function dispatchIpcRequest(
           return validationError('Invalid suspend payload')
         }
         return await service.setProfileSuspended(parsed.data.id, parsed.data.suspended)
+      }
+      case IPC_CHANNELS.SET_PROFILE_PERMISSION: {
+        const parsed = setProfilePermissionPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid permission payload')
+        }
+        return await service.setProfilePermission(
+          parsed.data.id,
+          parsed.data.permission,
+          parsed.data.decision
+        )
       }
       case IPC_CHANNELS.DELETE_PROFILE: {
         const parsed = deleteProfilePayloadSchema.safeParse(rawPayload)
