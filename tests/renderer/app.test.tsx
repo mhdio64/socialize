@@ -251,24 +251,24 @@ describe('App shell flows', () => {
 
     render(<App />)
 
-    expect(await screen.findByText('ساخت Vault امن')).toBeInTheDocument()
+    expect(await screen.findByText('ساخت گاوصندوق امن')).toBeInTheDocument()
     expect(document.documentElement.dir).toBe('rtl')
     expect(document.documentElement.lang).toBe('fa')
 
-    await user.type(screen.getByLabelText('Master Password'), 'CorrectPassword123')
-    await user.type(screen.getByLabelText('تکرار Master Password'), 'CorrectPassword123')
-    await user.click(screen.getByRole('button', { name: 'ایجاد Vault و تولید Recovery Key' }))
+    await user.type(screen.getByLabelText('رمز عبور اصلی'), 'CorrectPassword123')
+    await user.type(screen.getByLabelText('تکرار رمز عبور اصلی'), 'CorrectPassword123')
+    await user.click(screen.getByRole('button', { name: 'ایجاد گاوصندوق و دریافت کلید بازیابی' }))
 
     expect(await screen.findByText('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567')).toBeInTheDocument()
 
-    const finishButton = screen.getByRole('button', { name: 'تایید و ورود به اپ' })
+    const finishButton = screen.getByRole('button', { name: 'تایید و ورود به برنامه' })
     expect(finishButton).toBeDisabled()
 
     await user.click(screen.getByRole('checkbox'))
     expect(finishButton).toBeEnabled()
     await user.click(finishButton)
 
-    expect(await screen.findByText('یک Account Profile اضافه کنید یا انتخاب کنید')).toBeInTheDocument()
+    expect(await screen.findByText('یک اکانت اضافه یا انتخاب کنید')).toBeInTheDocument()
   })
 
   it('shows generic error on wrong password, unlocks, toggles RTL/LTR, and supports Recovery Key reset', async () => {
@@ -305,7 +305,7 @@ describe('App shell flows', () => {
     })
 
     await user.click(screen.getByRole('button', { name: 'قفل کردن' }))
-    expect(await screen.findByText('اپ قفل است')).toBeInTheDocument()
+    expect(await screen.findByText('برنامه قفل است')).toBeInTheDocument()
   })
 
   it('creates an Account Profile, hides native view bounds when a dialog opens, and wipes Vault after typing WIPE', async () => {

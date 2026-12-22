@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import {
   RiAddLine,
+  RiAlertLine,
   RiArrowDownSLine,
   RiArrowUpSLine,
   RiCheckLine,
@@ -11,11 +12,12 @@ import {
   RiFileCopyLine,
   RiKey2Line,
   RiLockLine,
+  RiMoonLine,
   RiPauseCircleLine,
   RiPlayCircleLine,
   RiSettings3Line,
   RiShieldCheckLine,
-  RiShieldKeyholeLine,
+  RiSunLine,
   RiTranslate2
 } from '@remixicon/react'
 import { Button } from '@/components/base/buttons/button'
@@ -42,7 +44,7 @@ import {
   type UpdateStatus
 } from '@shared/types'
 import { COPY, getPasswordStrength } from './lib/i18n'
-import { PlatformIcon } from './components/socialize/profile-icon'
+import { PlatformBadge } from './components/socialize/profile-icon'
 import {
   DeleteProfileDialog,
   ProfileFormModal,
@@ -51,6 +53,9 @@ import {
 } from './components/socialize/dialogs'
 
 type LockMode = 'unlock' | 'recovery'
+type ThemeMode = 'light' | 'dark'
+
+const THEME_STORAGE_KEY = 'socialize:theme'
 
 function bcp47For(locale: Locale): string {
   return locale === 'fa' ? 'fa-IR' : 'en-US'
@@ -62,8 +67,28 @@ function applyDocumentDirection(locale: Locale): void {
   document.documentElement.lang = locale
 }
 
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (saved === 'dark' || saved === 'light') return saved
+  } catch {
+    // Ignore storage access failures.
+  }
+  return 'light'
+}
+
+function applyTheme(mode: ThemeMode): void {
+  document.documentElement.classList.toggle('dark', mode === 'dark')
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, mode)
+  } catch {
+    // Ignore storage access failures.
+  }
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppStateSnapshot | null>(null)
+  const [theme, setTheme] = useState<ThemeMode>(() => readInitialTheme())
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
   const [recoveryIsRotated, setRecoveryIsRotated] = useState(false)
   const [recoveryConfirmed, setRecoveryConfirmed] = useState(false)
@@ -112,6 +137,10 @@ export default function App() {
   useEffect(() => {
     applyDocumentDirection(locale)
   }, [locale])
+
+  useEffect(() => {
+    applyTheme(theme)
+  }, [theme])
 
   useEffect(() => {
     let active = true
@@ -234,6 +263,10 @@ export default function App() {
     if (res.ok) {
       setSnapshot(res.data)
     }
+  }
+
+  const handleToggleTheme = () => {
+    setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))
   }
 
   const handleSetupSubmit = async (event: FormEvent) => {
@@ -406,23 +439,17 @@ export default function App() {
 
   const handleUpdateIdleLock = async (idleLockMinutes: number) => {
     const res = await window.socialize.updateSettings({ idleLockMinutes })
-    if (res.ok) {
-      setSnapshot(res.data)
-    }
+    if (res.ok) setSnapshot(res.data)
   }
 
   const handleUpdateNotificationPrivacy = async (notificationPrivacyMode: boolean) => {
     const res = await window.socialize.updateSettings({ notificationPrivacyMode })
-    if (res.ok) {
-      setSnapshot(res.data)
-    }
+    if (res.ok) setSnapshot(res.data)
   }
 
   const handleUpdateAutoCheckUpdates = async (autoCheckUpdates: boolean) => {
     const res = await window.socialize.updateSettings({ autoCheckUpdates })
-    if (res.ok) {
-      setSnapshot(res.data)
-    }
+    if (res.ok) setSnapshot(res.data)
   }
 
   const handleDownloadUpdate = async () => {
@@ -588,19 +615,22 @@ export default function App() {
     </button>
   )
 
+  const sidebarActionClass =
+    'flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-body-2-medium text-text-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer'
+
   return (
     <DirectionProvider locale={bcp47For(locale)}>
-      <div className="h-screen overflow-hidden bg-background-full text-text-primary font-sans">
+      <div className="h-screen overflow-hidden bg-background-secondary-default text-text-primary font-sans">
         {!snapshot ? (
           <div className="flex h-full items-center justify-center">
             <Spinner className="text-accent-500" />
           </div>
         ) : snapshot.status === 'unlocked' ? (
-          <div className="flex h-full w-full p-4 gap-4">
-            <aside className="flex w-76 shrink-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-4 shadow-sidebar">
-              <div className="flex items-center justify-between gap-2 pb-3">
+          <div className="flex h-full w-full p-3.5 gap-3.5">
+            <aside className="flex w-72 shrink-0 flex-col rounded-3xl border border-separator-border bg-background-primary-default p-3.5 shadow-sidebar">
+              <div className="flex items-center justify-between gap-2 px-1 pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-600">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/12 text-accent-600">
                     <RiShieldCheckLine className="size-5" aria-hidden />
                   </div>
                   <div className="min-w-0">
@@ -615,7 +645,7 @@ export default function App() {
                 </div>
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="primary"
                   size="small"
                   iconOnly
                   leadingIcon={RiAddLine}
@@ -627,22 +657,26 @@ export default function App() {
                 />
               </div>
 
-              <Divider className="my-2" />
+              <Divider className="my-1.5" />
 
-              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+              <div className="flex items-center justify-between px-2 pb-1.5 pt-2">
                 <p className="text-caption-1-semibold text-text-tertiary">
                   {t.sidebarAccountsHeading}
                 </p>
-                <span className="text-caption-1-medium text-text-tertiary">{profiles.length}</span>
+                {profiles.length > 0 && (
+                  <Chip variant="caption" color="soft" className="px-1.5 py-0">
+                    {profiles.length}
+                  </Chip>
+                )}
               </div>
 
               <div className="relative min-h-0 flex-1">
                 <div
                   onScroll={sidebarFade.onScroll}
-                  className="flex h-full flex-col gap-1.5 overflow-y-auto pb-2"
+                  className="flex h-full flex-col gap-1.5 overflow-y-auto px-0.5 pb-2"
                 >
                   {profiles.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-separator-border bg-background-secondary-default p-3">
+                    <div className="rounded-2xl border border-dashed border-separator-border bg-background-secondary-default p-3.5 text-center">
                       <p className="text-body-2-regular text-text-secondary mb-3">
                         {t.sidebarNoAccounts}
                       </p>
@@ -668,66 +702,75 @@ export default function App() {
                         <div
                           key={profile.id}
                           className={cx(
-                            'group flex flex-col gap-1 rounded-xl border p-2 transition-colors',
+                            'group flex flex-col gap-1 rounded-2xl border p-2 transition-colors',
                             isActive
                               ? 'border-accent-300 bg-accent-50'
-                              : 'border-transparent bg-background-secondary-default hover:bg-background-secondary-hover'
+                              : 'border-transparent hover:bg-background-secondary-default'
                           )}
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => handleSelectProfile(profile.id)}
-                              className="flex min-w-0 flex-1 items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-lg cursor-pointer"
-                            >
-                              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary">
-                                <PlatformIcon platform={profile.platform} />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="flex items-center justify-between gap-1.5">
-                                  <span className="block truncate text-body-2-medium text-text-primary">
-                                    {profile.label}
-                                  </span>
-                                  {(unreadCounts[profile.id] ?? 0) > 0 && (
-                                    <Chip variant="caption" color="blue" className="py-0 px-1.5 shrink-0">
-                                      {unreadCounts[profile.id]}
-                                    </Chip>
-                                  )}
+                          <button
+                            type="button"
+                            onClick={() => handleSelectProfile(profile.id)}
+                            className="flex min-w-0 w-full items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-xl cursor-pointer"
+                          >
+                            <PlatformBadge platform={profile.platform} size="sm" />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-center justify-between gap-1.5">
+                                <span className="block truncate text-body-2-medium text-text-primary">
+                                  {profile.label}
                                 </span>
-                                <span className="flex items-center gap-1.5 text-caption-1-medium text-text-tertiary">
-                                  <span className="truncate">
-                                    {locale === 'fa' ? platformMeta?.nameFa : platformMeta?.nameEn}
-                                  </span>
-                                  {profile.platform === 'telegram' && (
-                                    <span>· {(profile.telegramVariant ?? 'webk').toUpperCase()}</span>
-                                  )}
-                                  {profile.networkRoute && (
-                                    <Chip
-                                      variant="caption"
-                                      color={profile.networkRoute.mode === 'proxy' ? 'blue' : 'soft'}
-                                      className="py-0 px-1"
-                                    >
-                                      {profile.networkRoute.mode === 'proxy'
-                                        ? t.routeChipProxy
-                                        : profile.networkRoute.mode === 'direct'
-                                          ? t.routeChipDirect
-                                          : t.routeChipSystem}
-                                    </Chip>
-                                  )}
-                                  {profile.suspended && (
-                                    <Chip variant="caption" color="yellow" className="py-0 px-1">
-                                      {t.suspendedBadge}
-                                    </Chip>
-                                  )}
-                                </span>
+                                {(unreadCounts[profile.id] ?? 0) > 0 && (
+                                  <Chip
+                                    variant="caption"
+                                    color="blue"
+                                    className="py-0 px-1.5 shrink-0"
+                                  >
+                                    {unreadCounts[profile.id]}
+                                  </Chip>
+                                )}
                               </span>
-                            </button>
-                          </div>
+                              <span className="flex flex-wrap items-center gap-1.5 text-caption-1-medium text-text-tertiary">
+                                <span className="truncate">
+                                  {locale === 'fa' ? platformMeta?.nameFa : platformMeta?.nameEn}
+                                </span>
+                                {profile.platform === 'telegram' && (
+                                  <bdi dir="ltr">
+                                    · {(profile.telegramVariant ?? 'webk').toUpperCase()}
+                                  </bdi>
+                                )}
+                                {profile.networkRoute && (
+                                  <Chip
+                                    variant="caption"
+                                    color={profile.networkRoute.mode === 'proxy' ? 'blue' : 'soft'}
+                                    className="py-0 px-1"
+                                  >
+                                    {profile.networkRoute.mode === 'proxy'
+                                      ? t.routeChipProxy
+                                      : profile.networkRoute.mode === 'direct'
+                                        ? t.routeChipDirect
+                                        : t.routeChipSystem}
+                                  </Chip>
+                                )}
+                                {profile.suspended && (
+                                  <Chip variant="caption" color="yellow" className="py-0 px-1">
+                                    {t.suspendedBadge}
+                                  </Chip>
+                                )}
+                              </span>
+                            </span>
+                          </button>
 
-                          <div className="flex items-center justify-end gap-1 pt-0.5">
+                          <div
+                            className={cx(
+                              'flex items-center justify-end gap-0.5 pt-0.5 transition-opacity',
+                              isActive
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                            )}
+                          >
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               size="xs"
                               iconOnly
                               leadingIcon={RiArrowUpSLine}
@@ -737,7 +780,7 @@ export default function App() {
                             />
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               size="xs"
                               iconOnly
                               leadingIcon={RiArrowDownSLine}
@@ -747,7 +790,7 @@ export default function App() {
                             />
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               size="xs"
                               iconOnly
                               leadingIcon={profile.suspended ? RiPlayCircleLine : RiPauseCircleLine}
@@ -758,7 +801,7 @@ export default function App() {
                             />
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               size="xs"
                               iconOnly
                               leadingIcon={RiEditLine}
@@ -767,7 +810,7 @@ export default function App() {
                             />
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="secondary"
                               size="xs"
                               iconOnly
                               leadingIcon={RiDeleteBinLine}
@@ -783,42 +826,56 @@ export default function App() {
                 <ScrollFade progress={sidebarFade.progress} />
               </div>
 
-              <Divider className="my-2" />
+              <Divider className="my-1.5" />
 
-              <div className="flex flex-col gap-1.5 pt-1">
-                <p className="px-2 text-caption-1-semibold text-text-tertiary">
-                  {t.sidebarSettingsHeading}
-                </p>
-                <Button
+              <div className="flex flex-col gap-0.5 pt-1">
+                <button
                   type="button"
-                  variant="secondary"
-                  size="small"
-                  leadingIcon={RiSettings3Line}
                   onClick={() => setSettingsOpen(true)}
-                  className="w-full justify-start"
+                  className={sidebarActionClass}
                 >
-                  {t.settingsButton}
-                </Button>
-                <Button
+                  <RiSettings3Line className="size-4 text-foreground-icon-tertiary shrink-0" aria-hidden />
+                  <span>{t.settingsButton}</span>
+                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleToggleLocale}
+                    className={cx(sidebarActionClass, 'flex-1')}
+                  >
+                    <RiTranslate2 className="size-4 text-foreground-icon-tertiary shrink-0" aria-hidden />
+                    <span>{t.switchToOtherLocale}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleToggleTheme}
+                    aria-label={theme === 'light' ? t.themeToDark : t.themeToLight}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-xl text-foreground-icon-tertiary transition-colors hover:bg-background-secondary-hover hover:text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                  >
+                    {theme === 'light' ? (
+                      <RiMoonLine className="size-4" aria-hidden />
+                    ) : (
+                      <RiSunLine className="size-4" aria-hidden />
+                    )}
+                  </button>
+                </div>
+                <button
                   type="button"
-                  variant="secondary"
-                  size="small"
-                  leadingIcon={RiTranslate2}
-                  onClick={handleToggleLocale}
-                  className="w-full justify-start"
-                >
-                  {t.switchToOtherLocale}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  leadingIcon={RiLockLine}
                   onClick={handleLock}
-                  className="w-full justify-start"
+                  className={cx(sidebarActionClass, 'justify-between')}
                 >
-                  {t.lockNowButton}
-                </Button>
+                  <span className="flex items-center gap-2.5">
+                    <RiLockLine className="size-4 text-foreground-icon-tertiary shrink-0" aria-hidden />
+                    <span>{t.lockNowButton}</span>
+                  </span>
+                  <kbd
+                    dir="ltr"
+                    aria-hidden
+                    className="rounded-md border border-separator-border bg-background-secondary-default px-1.5 py-0.5 font-mono text-[10px] text-text-tertiary"
+                  >
+                    ⌃⇧L
+                  </kbd>
+                </button>
               </div>
             </aside>
 
@@ -829,7 +886,7 @@ export default function App() {
                   dismissedUpdateVersion !== updateStatus.latestVersion)) && (
                 <div
                   role="status"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent-200 bg-accent-50 px-4 py-2.5 shadow-xs"
                 >
                   <div className="flex min-w-0 flex-col gap-1">
                     <p className="text-body-2-medium text-text-primary">
@@ -867,7 +924,7 @@ export default function App() {
                         </Button>
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
                           size="xs"
                           onClick={() => setDismissedUpdateVersion(updateStatus.latestVersion)}
                         >
@@ -891,74 +948,86 @@ export default function App() {
 
               <main
                 ref={stageRef}
-                className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"
+                className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-separator-border bg-background-primary-default shadow-card"
               >
-              {activeProfile && activeProfile.suspended ? (
-                <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
-                  <div className="flex size-12 items-center justify-center rounded-2xl bg-status-yellow-background text-status-yellow-text">
-                    <RiPauseCircleLine className="size-6" aria-hidden />
-                  </div>
-                  <h1 className="text-title-2-medium text-text-primary">{t.suspendedViewTitle}</h1>
-                  <p className="max-w-md text-body-regular text-text-secondary">
-                    {t.suspendedViewSubtitle}
-                  </p>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    leadingIcon={RiPlayCircleLine}
-                    onClick={() => handleToggleSuspended(activeProfile)}
-                  >
-                    {t.resumeNowButton}
-                  </Button>
-                </div>
-              ) : !activeProfile ? (
-                <div className="flex h-full flex-col p-8 overflow-y-auto">
-                  <div className="flex flex-col gap-2 max-w-2xl">
-                    <Chip variant="caption" color="lime" className="w-fit gap-1.5">
-                      <RiShieldKeyholeLine className="size-3.5" aria-hidden />
-                      {t.statusLocalOnly}
-                    </Chip>
-                    <h1 className="text-title-1-medium text-text-primary">{t.welcomeTitle}</h1>
-                    <p className="text-body-regular text-text-secondary">{t.welcomeSubtitle}</p>
-                  </div>
-
-                  <Divider className="my-6" />
-
-                  <section className="flex flex-col gap-3">
-                    <h2 className="text-headline-medium text-text-primary">
-                      {t.supportedPlatformsHeading}
-                    </h2>
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                      {SUPPORTED_PLATFORMS.map((platform) => (
-                        <button
-                          key={platform.id}
-                          type="button"
-                          onClick={() => {
-                            setDefaultAddPlatform(platform.id)
-                            setAddModalOpen(true)
-                          }}
-                          className="flex items-center gap-3 rounded-xl border border-separator-border bg-background-secondary-default px-3.5 py-3 text-start transition-colors hover:bg-background-secondary-hover outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
-                        >
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary">
-                            <PlatformIcon platform={platform.id} />
-                          </span>
-                          <span className="truncate text-body-medium text-text-primary">
-                            {locale === 'fa' ? platform.nameFa : platform.nameEn}
-                          </span>
-                        </button>
-                      ))}
+                {activeProfile && activeProfile.suspended ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                    <div className="flex size-12 items-center justify-center rounded-2xl bg-status-yellow-background text-status-yellow-text">
+                      <RiPauseCircleLine className="size-6" aria-hidden />
                     </div>
-                  </section>
+                    <h1 className="text-title-2-medium text-text-primary">{t.suspendedViewTitle}</h1>
+                    <p className="max-w-md text-body-regular text-text-secondary">
+                      {t.suspendedViewSubtitle}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      leadingIcon={RiPlayCircleLine}
+                      onClick={() => handleToggleSuspended(activeProfile)}
+                    >
+                      {t.resumeNowButton}
+                    </Button>
+                  </div>
+                ) : !activeProfile ? (
+                  <div className="flex h-full flex-col p-8 overflow-y-auto">
+                    <div className="flex flex-col gap-2 max-w-2xl">
+                      <h1 className="text-title-1-medium text-text-primary">{t.welcomeTitle}</h1>
+                      <p className="text-body-regular text-text-secondary">{t.welcomeSubtitle}</p>
+                    </div>
 
-                  <p className="mt-auto pt-8 text-body-2-regular text-text-tertiary">
-                    {t.nextStepHint}
-                  </p>
-                </div>
-              ) : (
-                <div className="flex h-full items-center justify-center bg-background-secondary-default">
-                  <Spinner className="text-accent-500" />
-                </div>
-              )}
+                    <Divider className="my-6" />
+
+                    <section className="flex flex-col gap-3">
+                      <h2 className="text-headline-medium text-text-primary">
+                        {t.supportedPlatformsHeading}
+                      </h2>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {SUPPORTED_PLATFORMS.map((platform) => (
+                          <button
+                            key={platform.id}
+                            type="button"
+                            onClick={() => {
+                              setDefaultAddPlatform(platform.id)
+                              setAddModalOpen(true)
+                            }}
+                            className="group flex items-center gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5 text-start transition-all hover:border-accent-300 hover:bg-background-primary-default hover:shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                          >
+                            <PlatformBadge platform={platform.id} size="md" />
+                            <div className="min-w-0 flex-1">
+                              <span className="block truncate text-body-medium text-text-primary">
+                                {locale === 'fa' ? platform.nameFa : platform.nameEn}
+                              </span>
+                              <span className="block truncate text-caption-1-medium text-text-tertiary">
+                                {t.platformCategories[platform.id]}
+                              </span>
+                            </div>
+                            <RiAddLine
+                              className="size-4 shrink-0 text-foreground-icon-quaternary transition-colors group-hover:text-accent-600"
+                              aria-hidden
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+
+                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-separator-border pt-4 text-caption-1-medium text-text-tertiary">
+                      <span>{t.statusLocalOnly}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span>{t.nextStepHint}</span>
+                        <kbd
+                          dir="ltr"
+                          className="rounded-md border border-separator-border bg-background-secondary-default px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
+                        >
+                          Ctrl+Shift+L
+                        </kbd>
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex h-full items-center justify-center bg-background-secondary-default">
+                    <Spinner className="text-accent-500" />
+                  </div>
+                )}
               </main>
             </div>
 
@@ -1029,37 +1098,47 @@ export default function App() {
             />
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center p-6 overflow-y-auto">
-            <div className="w-full max-w-md rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-card">
-              <div className="flex items-center justify-between gap-3 mb-6">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex size-9 items-center justify-center rounded-xl bg-accent-500/10 text-accent-600">
-                    {snapshot.status === 'awaiting_recovery_confirmation' ||
-                    (snapshot.status === 'locked' && lockMode === 'recovery') ? (
-                      <RiKey2Line className="size-5" aria-hidden />
-                    ) : (
-                      <RiLockLine className="size-5" aria-hidden />
-                    )}
-                  </div>
-                  <div>
-                    <p className="text-headline-medium text-text-primary">{t.brandName}</p>
-                    <p className="text-caption-1-medium text-text-tertiary">{t.statusLocalOnly}</p>
-                  </div>
+          <div className="relative flex h-full flex-col items-center justify-center p-6 overflow-y-auto">
+            <div className="absolute end-5 top-5 flex items-center gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                iconOnly
+                leadingIcon={theme === 'light' ? RiMoonLine : RiSunLine}
+                aria-label={theme === 'light' ? t.themeToDark : t.themeToLight}
+                onClick={handleToggleTheme}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                size="small"
+                leadingIcon={RiTranslate2}
+                onClick={handleToggleLocale}
+              >
+                {t.switchToOtherLocale}
+              </Button>
+            </div>
+
+            <div className="w-full max-w-md rounded-3xl border border-separator-border bg-background-primary-default p-7 shadow-card">
+              <div className="mb-6 flex flex-col items-center gap-3 text-center">
+                <div className="flex size-12 items-center justify-center rounded-2xl bg-accent-500/12 text-accent-600">
+                  {snapshot.status === 'awaiting_recovery_confirmation' ||
+                  (snapshot.status === 'locked' && lockMode === 'recovery') ? (
+                    <RiKey2Line className="size-6" aria-hidden />
+                  ) : (
+                    <RiShieldCheckLine className="size-6" aria-hidden />
+                  )}
                 </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="small"
-                  leadingIcon={RiTranslate2}
-                  onClick={handleToggleLocale}
-                >
-                  {t.switchToOtherLocale}
-                </Button>
+                <div>
+                  <p className="text-headline-medium text-text-primary">{t.brandName}</p>
+                  <p className="text-caption-1-medium text-text-tertiary">{t.statusLocalOnly}</p>
+                </div>
               </div>
 
               {snapshot.status === 'uninitialized' && (
                 <form onSubmit={handleSetupSubmit} className="flex flex-col gap-4" noValidate>
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1 text-center">
                     <h1 className="text-title-2-medium text-text-primary">{t.onboardingTitle}</h1>
                     <p className="text-body-2-regular text-text-secondary">
                       {t.onboardingSubtitle}
@@ -1086,7 +1165,7 @@ export default function App() {
                   />
 
                   {password.length > 0 && (
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-background-secondary-default px-3 py-2">
                       <span className="text-caption-1-medium text-text-tertiary">
                         {t.passwordStrengthLabel}
                       </span>
@@ -1098,8 +1177,8 @@ export default function App() {
                               className={cx(
                                 'h-1.5 w-7 rounded-full transition-colors',
                                 strength === 'weak' && index === 0 && 'bg-status-rose-text',
-                                strength === 'fair' && index <= 1 && 'bg-status-yellow-text',
-                                strength === 'strong' && 'bg-status-lime-text',
+                                strength === 'fair' && index <= 1 && 'bg-yellow-500',
+                                strength === 'strong' && 'bg-green-500',
                                 ((strength === 'weak' && index > 0) ||
                                   (strength === 'fair' && index > 1)) &&
                                   'bg-background-tertiary-default'
@@ -1136,7 +1215,7 @@ export default function App() {
                     errorMessage={resolvedError ?? undefined}
                   />
 
-                  <Button type="submit" variant="primary" disabled={busy} className="w-full mt-2">
+                  <Button type="submit" variant="primary" disabled={busy} className="w-full mt-1">
                     {busy ? t.creatingVault : t.createVaultButton}
                   </Button>
                 </form>
@@ -1144,7 +1223,7 @@ export default function App() {
 
               {snapshot.status === 'awaiting_recovery_confirmation' && (
                 <div className="flex flex-col gap-4">
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1 text-center">
                     <h1 className="text-title-2-medium text-text-primary">
                       {recoveryIsRotated ? t.recoveryRotatedTitle : t.recoveryTitle}
                     </h1>
@@ -1153,7 +1232,7 @@ export default function App() {
 
                   <div
                     dir="ltr"
-                    className="rounded-xl border border-border-button-default bg-background-secondary-default p-4 text-center font-mono text-body-medium text-text-primary select-all tracking-wider"
+                    className="rounded-2xl border border-separator-border bg-background-secondary-default px-4 py-4 text-center font-mono text-body-medium text-text-primary select-all tracking-wider"
                   >
                     {recoveryKey}
                   </div>
@@ -1169,8 +1248,12 @@ export default function App() {
                     {copiedRecovery ? t.copied : t.copyRecoveryKey}
                   </Button>
 
-                  <div className="rounded-xl border border-separator-border bg-status-yellow-background/40 p-3">
-                    <p className="text-body-2-regular text-text-secondary">{t.recoveryWarning}</p>
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-separator-border bg-status-yellow-background/50 p-3.5">
+                    <RiAlertLine
+                      className="mt-0.5 size-4 shrink-0 text-status-yellow-text"
+                      aria-hidden
+                    />
+                    <p className="text-body-2-regular text-text-primary">{t.recoveryWarning}</p>
                   </div>
 
                   <Checkbox isSelected={recoveryConfirmed} onChange={setRecoveryConfirmed}>
@@ -1197,7 +1280,7 @@ export default function App() {
 
               {snapshot.status === 'locked' && lockMode === 'unlock' && (
                 <form onSubmit={handleUnlockSubmit} className="flex flex-col gap-4" noValidate>
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1 text-center">
                     <h1 className="text-title-2-medium text-text-primary">{t.lockScreenTitle}</h1>
                     <p className="text-body-2-regular text-text-secondary">
                       {t.lockScreenSubtitle}
@@ -1245,7 +1328,9 @@ export default function App() {
                     </Button>
                   )}
 
-                  <div className="flex flex-col gap-2 pt-1 text-center">
+                  <Divider className="my-0.5" />
+
+                  <div className="flex flex-col gap-2 text-center">
                     <button
                       type="button"
                       onClick={() => {
@@ -1273,7 +1358,7 @@ export default function App() {
                   className="flex flex-col gap-4"
                   noValidate
                 >
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-1 text-center">
                     <h1 className="text-title-2-medium text-text-primary">
                       {t.recoveryUnlockTitle}
                     </h1>
@@ -1344,7 +1429,7 @@ export default function App() {
 
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="secondary"
                     size="small"
                     onClick={() => {
                       resetInputs()

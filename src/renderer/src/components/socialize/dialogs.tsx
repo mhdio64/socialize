@@ -2,9 +2,12 @@ import { type FormEvent, useEffect, useState } from 'react'
 import {
   RiAddLine,
   RiDeleteBinLine,
+  RiDownloadCloud2Line,
   RiEditLine,
+  RiGlobalLine,
   RiLockPasswordLine,
-  RiShieldCheckLine
+  RiShieldCheckLine,
+  RiShieldKeyholeLine
 } from '@remixicon/react'
 import {
   AlertDialog,
@@ -19,6 +22,7 @@ import { Select, SelectItem } from '@/components/base/select/select'
 import { Chip } from '@/components/base/badges/chip'
 import { Checkbox } from '@/components/base/checkbox/checkbox'
 import { Divider } from '@/components/base/divider/divider'
+import { Tab, TabList, TabPanel, Tabs } from '@/components/base/tabs/tabs'
 import {
   type AccountProfile,
   type AppErrorCode,
@@ -33,8 +37,8 @@ import {
   type TelegramClientVariant,
   type UpdateStatus
 } from '@shared/types'
-import type { UiCopy } from '../../lib/i18n'
-import { PlatformIcon } from './profile-icon'
+import { type UiCopy, localizeUpdateError } from '../../lib/i18n'
+import { PlatformBadge, PlatformIcon } from './profile-icon'
 import {
   NetworkRouteFields,
   type NetworkRouteDraft,
@@ -139,22 +143,31 @@ export function ProfileFormModal({
 
   return (
     <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md">
-      <form onSubmit={handleFormSubmit} className="flex flex-col gap-2" noValidate>
+      {/* min-h-0 flex-1 overflow-hidden keeps ModalBody scrollable and pins ModalFooter inside viewport */}
+      <form
+        onSubmit={handleFormSubmit}
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden"
+        noValidate
+      >
         <ModalHeader
           title={mode === 'create' ? t.addAccountTitle : t.editAccountTitle}
           description={mode === 'create' ? t.addAccountDescription : undefined}
           icon={mode === 'create' ? RiAddLine : RiEditLine}
           closeLabel={t.closeLabel}
         />
-        <ModalBody className="flex flex-col gap-4">
-          {mode === 'create' && (
+        <ModalBody className="flex flex-col gap-4 py-2">
+          {mode === 'create' ? (
             <Select
               label={t.platformLabel}
               selectedKey={platform}
               onSelectionChange={(key) => setPlatform(String(key) as PlatformId)}
             >
               {SUPPORTED_PLATFORMS.map((item) => (
-                <SelectItem key={item.id} id={item.id} textValue={locale === 'fa' ? item.nameFa : item.nameEn}>
+                <SelectItem
+                  key={item.id}
+                  id={item.id}
+                  textValue={locale === 'fa' ? item.nameFa : item.nameEn}
+                >
                   <span className="flex items-center gap-2">
                     <PlatformIcon platform={item.id} className="text-foreground-icon-secondary" />
                     <span>{locale === 'fa' ? item.nameFa : item.nameEn}</span>
@@ -162,6 +175,22 @@ export function ProfileFormModal({
                 </SelectItem>
               ))}
             </Select>
+          ) : (
+            initialProfile && (
+              <div className="flex items-center gap-3 rounded-xl border border-separator-border bg-background-secondary-default px-3 py-2.5">
+                <PlatformBadge platform={initialProfile.platform} size="sm" />
+                <div className="min-w-0">
+                  <p className="truncate text-body-medium text-text-primary">
+                    {locale === 'fa'
+                      ? SUPPORTED_PLATFORMS.find((p) => p.id === initialProfile.platform)?.nameFa
+                      : SUPPORTED_PLATFORMS.find((p) => p.id === initialProfile.platform)?.nameEn}
+                  </p>
+                  <p className="text-caption-1-medium text-text-tertiary">
+                    {t.platformCategories[initialProfile.platform]}
+                  </p>
+                </div>
+              </div>
+            )
           )}
 
           <Input
@@ -206,9 +235,10 @@ export function ProfileFormModal({
             onTestRoute={onTestRoute}
           />
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Input
               label={t.localeOverrideLabel}
+              size="small"
               placeholder="en-US"
               inputDir="ltr"
               value={localeOverride}
@@ -219,6 +249,7 @@ export function ProfileFormModal({
             />
             <Input
               label={t.timezoneOverrideLabel}
+              size="small"
               placeholder="Europe/Berlin"
               inputDir="ltr"
               value={timezoneOverride}
@@ -238,9 +269,11 @@ export function ProfileFormModal({
                 <div className="flex flex-col gap-2">
                   <p className="text-body-2-medium text-text-primary">{t.permissionsHeading}</p>
                   <div className="flex flex-col gap-1.5">
-                    {(Object.entries(initialProfile.permissions) as Array<
-                      [PermissionKind, 'allow' | 'deny']
-                    >).map(([permission, decision]) => (
+                    {(
+                      Object.entries(initialProfile.permissions) as Array<
+                        [PermissionKind, 'allow' | 'deny']
+                      >
+                    ).map(([permission, decision]) => (
                       <div
                         key={permission}
                         className="flex items-center justify-between gap-2 rounded-xl border border-separator-border bg-background-secondary-default px-3 py-2"
@@ -255,7 +288,7 @@ export function ProfileFormModal({
                         </div>
                         <Button
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
                           size="xs"
                           onClick={() => void onRevokePermission?.(initialProfile.id, permission)}
                         >
@@ -268,7 +301,7 @@ export function ProfileFormModal({
               </>
             )}
         </ModalBody>
-        <ModalFooter>
+        <ModalFooter className="border-t border-separator-border pt-3">
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
             {t.cancelButton}
           </Button>
@@ -415,16 +448,21 @@ export function SecuritySettingsModal({
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
-  const [backupPassphrase, setBackupPassphrase] = useState('')
-  const [includeSessions, setIncludeSessions] = useState(false)
-  const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string; notice?: string } | null>(null)
-  const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [routeDraft, setRouteDraft] = useState<NetworkRouteDraft>(() =>
     routeToDraft(defaultNetworkRoute, false)
   )
   const [routeError, setRouteError] = useState<string | null>(null)
   const [routeSaved, setRouteSaved] = useState(false)
   const [routeBusy, setRouteBusy] = useState(false)
+
+  const [backupPassphrase, setBackupPassphrase] = useState('')
+  const [includeSessions, setIncludeSessions] = useState(false)
+  const [backupStatus, setBackupStatus] = useState<{
+    kind: 'success' | 'error'
+    text: string
+    notice?: string
+  } | null>(null)
+  const [checkingUpdates, setCheckingUpdates] = useState(false)
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -438,6 +476,7 @@ export function SecuritySettingsModal({
     setRouteDraft(routeToDraft(defaultNetworkRoute, false))
     setRouteError(null)
     setRouteSaved(false)
+    setBackupStatus(null)
     setCurrentPassword('')
     setNewPassword('')
     setConfirmNewPassword('')
@@ -497,364 +536,379 @@ export function SecuritySettingsModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md">
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="lg">
       <ModalHeader
         title={t.settingsTitle}
         description={t.settingsDescription}
         icon={RiLockPasswordLine}
         closeLabel={t.closeLabel}
       />
-      <ModalBody className="flex flex-col gap-5">
-        <div className="flex flex-col gap-2">
-          <p className="text-body-medium text-text-primary">{t.autoLockHeading}</p>
-          <Select
-            label={t.autoLockLabel}
-            selectedKey={String(idleLockMinutes)}
-            onSelectionChange={(key) => {
-              const parsed = Number(key)
-              if (Number.isFinite(parsed)) {
-                void onUpdateIdleLock(parsed)
-              }
-            }}
-          >
-            {IDLE_LOCK_OPTIONS.map((minutes) => {
-              const label =
-                minutes === 0 ? t.autoLockDisabled : t.autoLockMinutesOption(minutes)
-              return (
-                <SelectItem key={minutes} id={String(minutes)} textValue={label}>
-                  {label}
-                </SelectItem>
-              )
-            })}
-          </Select>
-        </div>
+      <ModalBody className="flex flex-col gap-4 py-2">
+        <Tabs defaultSelectedKey="security">
+          <TabList aria-label={t.settingsTitle}>
+            <Tab id="security" icon={RiShieldKeyholeLine}>
+              {t.tabSecurity}
+            </Tab>
+            <Tab id="network" icon={RiGlobalLine}>
+              {t.tabNetwork}
+            </Tab>
+            <Tab id="backup" icon={RiDownloadCloud2Line}>
+              {t.tabBackupUpdates}
+            </Tab>
+          </TabList>
 
-        <Divider />
-
-        <div className="flex flex-col gap-2">
-          <p className="text-body-medium text-text-primary">{t.quickUnlockHeading}</p>
-          <p className="text-body-2-regular text-text-secondary">
-            {quickUnlockAvailable ? t.quickUnlockDescription : t.quickUnlockUnavailable}
-          </p>
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!quickUnlockAvailable && !quickUnlockEnabled}
-              onClick={() => void onToggleQuickUnlock(!quickUnlockEnabled)}
-            >
-              {quickUnlockEnabled ? t.quickUnlockDisableButton : t.quickUnlockEnableButton}
-            </Button>
-          </div>
-        </div>
-
-        <Divider />
-
-        <div className="flex flex-col gap-2">
-          <p className="text-body-medium text-text-primary">{t.notificationPrivacyHeading}</p>
-          <Checkbox
-            isSelected={notificationPrivacyMode}
-            onChange={(checked) => void onUpdateNotificationPrivacy(checked)}
-          >
-            {t.notificationPrivacyToggle}
-          </Checkbox>
-        </div>
-
-        <Divider />
-
-        <div className="flex flex-col gap-3">
-          <p className="text-body-medium text-text-primary">{t.defaultNetworkHeading}</p>
-          <NetworkRouteFields
-            label={t.defaultNetworkHeading}
-            draft={routeDraft}
-            onChange={(next) => {
-              setRouteDraft(next)
-              if (routeError) setRouteError(null)
-              if (routeSaved) setRouteSaved(false)
-            }}
-            allowInherit={false}
-            t={t}
-            onTestRoute={onTestRoute}
-          />
-          {routeError && (
-            <p className="text-body-2-medium text-text-error-primary" role="alert">
-              {routeError}
-            </p>
-          )}
-          {routeSaved && (
-            <div className="flex items-center gap-2 rounded-xl border border-separator-border bg-status-lime-background/50 px-3 py-2 text-body-2-medium text-status-lime-text">
-              <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
-              <span>{t.routeSavedSuccess}</span>
-            </div>
-          )}
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={routeBusy}
-              onClick={handleSaveDefaultRoute}
-            >
-              {t.saveRouteButton}
-            </Button>
-          </div>
-        </div>
-
-        <Divider />
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3" noValidate>
-          <p className="text-body-medium text-text-primary">{t.changePasswordHeading}</p>
-
-          <Input
-            label={t.currentPasswordLabel}
-            type="password"
-            inputDir="ltr"
-            value={currentPassword}
-            onChange={(val) => {
-              setCurrentPassword(val)
-              if (error) setError(null)
-              if (success) setSuccess(false)
-            }}
-          />
-
-          <Input
-            label={t.newMasterPasswordLabel}
-            type="password"
-            inputDir="ltr"
-            placeholder={t.masterPasswordPlaceholder}
-            value={newPassword}
-            onChange={(val) => {
-              setNewPassword(val)
-              if (error) setError(null)
-              if (success) setSuccess(false)
-            }}
-          />
-
-          <Input
-            label={t.confirmPasswordLabel}
-            type="password"
-            inputDir="ltr"
-            placeholder={t.confirmPasswordPlaceholder}
-            value={confirmNewPassword}
-            onChange={(val) => {
-              setConfirmNewPassword(val)
-              if (error) setError(null)
-              if (success) setSuccess(false)
-            }}
-            isInvalid={Boolean(error)}
-            errorMessage={error ?? undefined}
-          />
-
-          {success && (
-            <div className="flex items-center gap-2 rounded-xl border border-separator-border bg-status-lime-background/50 px-3 py-2 text-body-2-medium text-status-lime-text">
-              <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
-              <span>{t.passwordChangedSuccess}</span>
-            </div>
-          )}
-
-          <div className="pt-1">
-            <Button
-              type="submit"
-              variant="primary"
-              size="small"
-              disabled={busy || !currentPassword || !newPassword || !confirmNewPassword}
-            >
-              {t.changePasswordButton}
-            </Button>
-          </div>
-        </form>
-
-        <Divider />
-
-        <div className="flex flex-col gap-3">
-          <p className="text-body-medium text-text-primary">{t.backupHeading}</p>
-          <p className="text-body-2-regular text-text-secondary">{t.backupDescription}</p>
-          <Input
-            label={t.backupPassphraseLabel}
-            type="password"
-            inputDir="ltr"
-            placeholder={t.backupPassphrasePlaceholder}
-            value={backupPassphrase}
-            onChange={(val) => {
-              setBackupPassphrase(val)
-              if (backupStatus) setBackupStatus(null)
-            }}
-          />
-          <Checkbox isSelected={includeSessions} onChange={setIncludeSessions}>
-            {t.backupIncludeSessions}
-          </Checkbox>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={backupPassphrase.length < 8}
-              onClick={async () => {
-                setBackupStatus(null)
-                const res = await onExportBackup(backupPassphrase, includeSessions)
-                if (!res.ok) {
-                  setBackupStatus({ kind: 'error', text: t.errors[res.code] })
-                } else if (res.data.saved) {
-                  setBackupStatus({ kind: 'success', text: t.backupExportedSuccess })
-                }
-              }}
-            >
-              {t.exportBackupButton}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={!backupPassphrase}
-              onClick={async () => {
-                setBackupStatus(null)
-                const res = await onImportBackup(backupPassphrase)
-                if (!res.ok) {
-                  setBackupStatus({ kind: 'error', text: t.errors[res.code] })
-                } else if (res.data.imported) {
-                  setBackupStatus({
-                    kind: 'success',
-                    text: t.backupImportedSuccess,
-                    notice: res.data.includesSessions ? t.backupSessionsNotice : undefined
-                  })
-                }
-              }}
-            >
-              {t.importBackupButton}
-            </Button>
-          </div>
-          {backupStatus && (
-            <div className="flex flex-col gap-1.5">
-              <p
-                className={
-                  backupStatus.kind === 'error'
-                    ? 'text-body-2-medium text-text-error-primary'
-                    : 'text-body-2-medium text-status-lime-text'
-                }
-                role={backupStatus.kind === 'error' ? 'alert' : undefined}
+          <TabPanel id="security" className="flex flex-col gap-3.5 pt-1 outline-none">
+            <div className="flex flex-col gap-2 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+              <p className="text-body-medium text-text-primary">{t.autoLockHeading}</p>
+              <Select
+                label={t.autoLockLabel}
+                selectedKey={String(idleLockMinutes)}
+                onSelectionChange={(key) => {
+                  const parsed = Number(key)
+                  if (Number.isFinite(parsed)) {
+                    void onUpdateIdleLock(parsed)
+                  }
+                }}
               >
-                {backupStatus.text}
-              </p>
-              {backupStatus.notice && (
-                <p className="rounded-xl border border-separator-border bg-status-yellow-background/40 p-2.5 text-caption-1-medium text-text-secondary">
-                  {backupStatus.notice}
-                </p>
-              )}
+                {IDLE_LOCK_OPTIONS.map((minutes) => {
+                  const label =
+                    minutes === 0 ? t.autoLockDisabled : t.autoLockMinutesOption(minutes)
+                  return (
+                    <SelectItem key={minutes} id={String(minutes)} textValue={label}>
+                      {label}
+                    </SelectItem>
+                  )
+                })}
+              </Select>
             </div>
-          )}
-        </div>
 
-        <Divider />
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-body-medium text-text-primary">{t.quickUnlockHeading}</p>
+                  <p className="text-body-2-regular text-text-secondary">
+                    {quickUnlockAvailable ? t.quickUnlockDescription : t.quickUnlockUnavailable}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={!quickUnlockAvailable && !quickUnlockEnabled}
+                  onClick={() => void onToggleQuickUnlock(!quickUnlockEnabled)}
+                >
+                  {quickUnlockEnabled ? t.quickUnlockDisableButton : t.quickUnlockEnableButton}
+                </Button>
+              </div>
 
-        <div className="flex flex-col gap-2">
-          <p className="text-body-medium text-text-primary">{t.updatesHeading}</p>
-          <Checkbox
-            isSelected={autoCheckUpdates}
-            onChange={(checked) => void onUpdateAutoCheckUpdates(checked)}
-          >
-            {t.autoCheckUpdatesToggle}
-          </Checkbox>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="button"
-              variant="secondary"
-              size="small"
-              disabled={checkingUpdates || updateStatus.state === 'downloading'}
-              onClick={async () => {
-                setCheckingUpdates(true)
-                try {
-                  await onCheckForUpdates()
-                } finally {
-                  setCheckingUpdates(false)
-                }
-              }}
-            >
-              {checkingUpdates || updateStatus.state === 'checking'
-                ? t.checkingUpdates
-                : t.checkUpdatesButton}
-            </Button>
-            {updateStatus.state === 'available' && (
-              <Button
-                type="button"
-                variant="primary"
-                size="small"
-                onClick={() =>
-                  void (updateStatus.canInAppInstall
-                    ? onDownloadUpdate()
-                    : onOpenUpdateRelease())
-                }
-              >
-                {updateStatus.canInAppInstall ? t.downloadUpdateButton : t.openReleaseButton}
-              </Button>
-            )}
-            {updateStatus.state === 'downloaded' && (
-              <Button
-                type="button"
-                variant="primary"
-                size="small"
-                onClick={() => void onInstallUpdate()}
-              >
-                {t.restartAndInstallButton}
-              </Button>
-            )}
-          </div>
-          {updateStatus.state === 'downloading' && (
-            <div className="flex flex-col gap-1">
-              <p className="text-caption-1-medium text-text-secondary">
-                {t.downloadingUpdateLabel(updateStatus.percent)}
-              </p>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
-                <div
-                  className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
-                  style={{ width: `${updateStatus.percent}%` }}
-                />
+              <Divider />
+
+              <div className="flex flex-col gap-2">
+                <p className="text-body-medium text-text-primary">{t.notificationPrivacyHeading}</p>
+                <Checkbox
+                  isSelected={notificationPrivacyMode}
+                  onChange={(checked) => void onUpdateNotificationPrivacy(checked)}
+                >
+                  {t.notificationPrivacyToggle}
+                </Checkbox>
               </div>
             </div>
-          )}
-          {updateStatus.state === 'downloaded' && (
-            <p className="text-caption-1-medium text-status-lime-text">
-              {t.updateReadyLabel(updateStatus.latestVersion)} {t.updateVaultLockNotice}
-            </p>
-          )}
-          {(updateStatus.state === 'available' ||
-            updateStatus.state === 'up-to-date' ||
-            updateStatus.state === 'error' ||
-            updateStatus) &&
-            updateStatus.state !== 'downloading' &&
-            updateStatus.state !== 'downloaded' &&
-            updateStatus.state !== 'idle' &&
-            updateStatus.state !== 'checking' && (
-              <span className="text-body-2-regular text-text-secondary">
-                {updateStatus.state === 'error'
-                  ? updateStatus.message
-                  : updateStatus.state === 'available'
-                    ? t.updateAvailableLabel(updateStatus.latestVersion)
-                    : t.upToDateLabel(updateStatus.currentVersion)}
-              </span>
-            )}
-        </div>
 
-        <Divider />
-
-        <div className="flex flex-col gap-2">
-          <p className="text-body-medium text-text-error-primary">{t.dangerZoneHeading}</p>
-          <p className="text-body-2-regular text-text-secondary">{t.dangerZoneDescription}</p>
-          <div>
-            <Button
-              type="button"
-              variant="danger"
-              size="small"
-              leadingIcon={RiDeleteBinLine}
-              onClick={() => {
-                onOpenChange(false)
-                onOpenWipe()
-              }}
+            <form
+              onSubmit={handleSubmit}
+              className="flex flex-col gap-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5"
+              noValidate
             >
-              {t.wipeVaultButton}
-            </Button>
-          </div>
-        </div>
+              <p className="text-body-medium text-text-primary">{t.changePasswordHeading}</p>
+
+              <Input
+                label={t.currentPasswordLabel}
+                type="password"
+                size="small"
+                inputDir="ltr"
+                value={currentPassword}
+                onChange={(val) => {
+                  setCurrentPassword(val)
+                  if (error) setError(null)
+                  if (success) setSuccess(false)
+                }}
+              />
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Input
+                  label={t.newMasterPasswordLabel}
+                  type="password"
+                  size="small"
+                  inputDir="ltr"
+                  placeholder={t.masterPasswordPlaceholder}
+                  value={newPassword}
+                  onChange={(val) => {
+                    setNewPassword(val)
+                    if (error) setError(null)
+                    if (success) setSuccess(false)
+                  }}
+                />
+                <Input
+                  label={t.confirmPasswordLabel}
+                  type="password"
+                  size="small"
+                  inputDir="ltr"
+                  placeholder={t.confirmPasswordPlaceholder}
+                  value={confirmNewPassword}
+                  onChange={(val) => {
+                    setConfirmNewPassword(val)
+                    if (error) setError(null)
+                    if (success) setSuccess(false)
+                  }}
+                  isInvalid={Boolean(error)}
+                  errorMessage={error ?? undefined}
+                />
+              </div>
+
+              {success && (
+                <div className="flex items-center gap-2 rounded-xl border border-separator-border bg-status-lime-background/60 px-3 py-2 text-body-2-medium text-status-lime-text">
+                  <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
+                  <span>{t.passwordChangedSuccess}</span>
+                </div>
+              )}
+
+              <div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="small"
+                  disabled={busy || !currentPassword || !newPassword || !confirmNewPassword}
+                >
+                  {t.changePasswordButton}
+                </Button>
+              </div>
+            </form>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-error-default/40 bg-notification-error-background/40 p-3.5">
+              <div>
+                <p className="text-body-medium text-text-error-primary">{t.dangerZoneHeading}</p>
+                <p className="text-body-2-regular text-text-secondary">{t.dangerZoneDescription}</p>
+              </div>
+              <Button
+                type="button"
+                variant="danger"
+                size="small"
+                leadingIcon={RiDeleteBinLine}
+                onClick={() => {
+                  onOpenChange(false)
+                  onOpenWipe()
+                }}
+              >
+                {t.wipeVaultButton}
+              </Button>
+            </div>
+          </TabPanel>
+
+          <TabPanel id="network" className="flex flex-col gap-4 pt-1 outline-none">
+            <NetworkRouteFields
+              label={t.defaultNetworkHeading}
+              draft={routeDraft}
+              onChange={(next) => {
+                setRouteDraft(next)
+                if (routeError) setRouteError(null)
+                if (routeSaved) setRouteSaved(false)
+              }}
+              allowInherit={false}
+              t={t}
+              onTestRoute={onTestRoute}
+            />
+            {routeError && (
+              <p className="text-body-2-medium text-text-error-primary" role="alert">
+                {routeError}
+              </p>
+            )}
+            {routeSaved && (
+              <div className="flex items-center gap-2 rounded-xl border border-separator-border bg-status-lime-background/60 px-3 py-2 text-body-2-medium text-status-lime-text">
+                <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
+                <span>{t.routeSavedSuccess}</span>
+              </div>
+            )}
+            <div>
+              <Button
+                type="button"
+                variant="primary"
+                size="small"
+                disabled={routeBusy}
+                onClick={handleSaveDefaultRoute}
+              >
+                {t.saveRouteButton}
+              </Button>
+            </div>
+          </TabPanel>
+
+          <TabPanel id="backup" className="flex flex-col gap-5 pt-1 outline-none">
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+              <div>
+                <p className="text-body-medium text-text-primary">{t.backupHeading}</p>
+                <p className="text-body-2-regular text-text-secondary">{t.backupDescription}</p>
+              </div>
+              <Input
+                label={t.backupPassphraseLabel}
+                type="password"
+                size="small"
+                inputDir="ltr"
+                placeholder={t.backupPassphrasePlaceholder}
+                value={backupPassphrase}
+                onChange={(val) => {
+                  setBackupPassphrase(val)
+                  if (backupStatus) setBackupStatus(null)
+                }}
+              />
+              <Checkbox isSelected={includeSessions} onChange={setIncludeSessions}>
+                {t.backupIncludeSessions}
+              </Checkbox>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={backupPassphrase.length < 8}
+                  onClick={async () => {
+                    setBackupStatus(null)
+                    const res = await onExportBackup(backupPassphrase, includeSessions)
+                    if (!res.ok) {
+                      setBackupStatus({ kind: 'error', text: t.errors[res.code] })
+                    } else if (res.data.saved) {
+                      setBackupStatus({ kind: 'success', text: t.backupExportedSuccess })
+                    }
+                  }}
+                >
+                  {t.exportBackupButton}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={!backupPassphrase}
+                  onClick={async () => {
+                    setBackupStatus(null)
+                    const res = await onImportBackup(backupPassphrase)
+                    if (!res.ok) {
+                      setBackupStatus({ kind: 'error', text: t.errors[res.code] })
+                    } else if (res.data.imported) {
+                      setBackupStatus({
+                        kind: 'success',
+                        text: t.backupImportedSuccess,
+                        notice: res.data.includesSessions ? t.backupSessionsNotice : undefined
+                      })
+                    }
+                  }}
+                >
+                  {t.importBackupButton}
+                </Button>
+              </div>
+              {backupStatus && (
+                <div className="flex flex-col gap-1.5">
+                  <p
+                    className={
+                      backupStatus.kind === 'error'
+                        ? 'text-body-2-medium text-text-error-primary'
+                        : 'text-body-2-medium text-status-lime-text'
+                    }
+                    role={backupStatus.kind === 'error' ? 'alert' : undefined}
+                  >
+                    {backupStatus.text}
+                  </p>
+                  {backupStatus.notice && (
+                    <p className="rounded-xl border border-separator-border bg-status-yellow-background/50 p-2.5 text-caption-1-medium text-text-secondary">
+                      {backupStatus.notice}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2.5 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+              <p className="text-body-medium text-text-primary">{t.updatesHeading}</p>
+              <Checkbox
+                isSelected={autoCheckUpdates}
+                onChange={(checked) => void onUpdateAutoCheckUpdates(checked)}
+              >
+                {t.autoCheckUpdatesToggle}
+              </Checkbox>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  disabled={checkingUpdates || updateStatus.state === 'downloading'}
+                  onClick={async () => {
+                    setCheckingUpdates(true)
+                    try {
+                      await onCheckForUpdates()
+                    } finally {
+                      setCheckingUpdates(false)
+                    }
+                  }}
+                >
+                  {checkingUpdates || updateStatus.state === 'checking'
+                    ? t.checkingUpdates
+                    : t.checkUpdatesButton}
+                </Button>
+                {updateStatus.state === 'available' && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="small"
+                    onClick={() =>
+                      void (updateStatus.canInAppInstall
+                        ? onDownloadUpdate()
+                        : onOpenUpdateRelease())
+                    }
+                  >
+                    {updateStatus.canInAppInstall ? t.downloadUpdateButton : t.openReleaseButton}
+                  </Button>
+                )}
+                {updateStatus.state === 'downloaded' && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="small"
+                    onClick={() => void onInstallUpdate()}
+                  >
+                    {t.restartAndInstallButton}
+                  </Button>
+                )}
+              </div>
+              {updateStatus.state === 'downloading' && (
+                <div className="flex flex-col gap-1">
+                  <p className="text-caption-1-medium text-text-secondary">
+                    {t.downloadingUpdateLabel(updateStatus.percent)}
+                  </p>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
+                    <div
+                      className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                      style={{ width: `${updateStatus.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+              {updateStatus.state === 'downloaded' && (
+                <p className="text-caption-1-medium text-status-lime-text">
+                  {t.updateReadyLabel(updateStatus.latestVersion)} {t.updateVaultLockNotice}
+                </p>
+              )}
+              {(updateStatus.state === 'available' ||
+                updateStatus.state === 'up-to-date' ||
+                updateStatus.state === 'error') && (
+                <span className="text-body-2-regular text-text-secondary">
+                  {updateStatus.state === 'error' ? (
+                    <bdi dir="auto">{localizeUpdateError(updateStatus.message, t)}</bdi>
+                  ) : updateStatus.state === 'available' ? (
+                    t.updateAvailableLabel(updateStatus.latestVersion)
+                  ) : (
+                    t.upToDateLabel(updateStatus.currentVersion)
+                  )}
+                </span>
+              )}
+            </div>
+          </TabPanel>
+        </Tabs>
       </ModalBody>
     </Modal>
   )

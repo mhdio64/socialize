@@ -1,10 +1,12 @@
-import type { AppErrorCode, Locale } from '@shared/types'
+import type { AppErrorCode, Locale, PlatformId } from '@shared/types'
 
 export interface UiCopy {
   brandName: string
   brandTagline: string
   languageLabel: string
   switchToOtherLocale: string
+  themeToDark: string
+  themeToLight: string
   onboardingTitle: string
   onboardingSubtitle: string
   masterPasswordLabel: string
@@ -60,6 +62,9 @@ export interface UiCopy {
   restartAndInstallButton: string
   dismissButton: string
   updateVaultLockNotice: string
+  updateNoReleaseYet: string
+  updateCheckFailed: (status: string) => string
+  updateNetworkError: string
   unlocking: string
   lockNowButton: string
   showPassword: string
@@ -82,6 +87,9 @@ export interface UiCopy {
   settingsButton: string
   settingsTitle: string
   settingsDescription: string
+  tabSecurity: string
+  tabNetwork: string
+  tabBackupUpdates: string
   autoLockHeading: string
   autoLockLabel: string
   autoLockDisabled: string
@@ -165,6 +173,7 @@ export interface UiCopy {
   welcomeTitle: string
   welcomeSubtitle: string
   supportedPlatformsHeading: string
+  platformCategories: Record<PlatformId, string>
   nextStepHint: string
   passwordMismatch: string
   passwordTooShort: string
@@ -179,100 +188,108 @@ export const COPY: Record<Locale, UiCopy> = {
     brandTagline: 'نشست‌های ایزوله و رمزنگاری‌شده شبکه‌های اجتماعی',
     languageLabel: 'زبان رابط کاربری',
     switchToOtherLocale: 'English',
-    onboardingTitle: 'ساخت Vault امن',
+    themeToDark: 'حالت تاریک',
+    themeToLight: 'حالت روشن',
+    onboardingTitle: 'ساخت گاوصندوق امن',
     onboardingSubtitle:
-      'یک Master Password سراسری تعریف کنید. تمام تنظیمات و نشست‌های شما به‌صورت لوکال روی دستگاه رمزنگاری می‌شوند.',
-    masterPasswordLabel: 'Master Password',
+      'یک رمز عبور اصلی تعریف کنید. تمام پروفایل‌ها و نشست‌های شما فقط روی همین دستگاه رمزنگاری می‌شوند.',
+    masterPasswordLabel: 'رمز عبور اصلی',
     masterPasswordPlaceholder: 'حداقل ۸ کاراکتر',
-    confirmPasswordLabel: 'تکرار Master Password',
+    confirmPasswordLabel: 'تکرار رمز عبور اصلی',
     confirmPasswordPlaceholder: 'رمز عبور را دوباره وارد کنید',
-    passwordHint: 'توصیه می‌شود از یک عبارت عبور طولانی و منحصربه‌فرد استفاده کنید.',
-    passwordStrengthLabel: 'قدرت رمز',
+    passwordHint: 'استفاده از یک عبارت عبور طولانی و منحصربه‌فرد امنیت بیشتری می‌دهد.',
+    passwordStrengthLabel: 'قدرت رمز عبور',
     strengthWeak: 'ضعیف',
     strengthFair: 'متوسط',
     strengthStrong: 'قوی',
-    createVaultButton: 'ایجاد Vault و تولید Recovery Key',
+    createVaultButton: 'ایجاد گاوصندوق و دریافت کلید بازیابی',
     creatingVault: 'در حال رمزنگاری...',
-    recoveryTitle: 'ذخیره Recovery Key',
-    recoveryRotatedTitle: 'ذخیره Recovery Key جدید',
+    recoveryTitle: 'ذخیره کلید بازیابی',
+    recoveryRotatedTitle: 'ذخیره کلید بازیابی جدید',
     recoverySubtitle:
-      'این کلید فقط یک بار نمایش داده می‌شود. اگر Master Password را فراموش کنید، تنها راه بازیابی Vault همین کلید است.',
+      'این کلید فقط یک بار نمایش داده می‌شود. اگر رمز عبور اصلی را فراموش کنید، تنها راه بازگشایی همین کلید است.',
     recoveryWarning:
-      'این پروژه کاملاً لوکال و Zero-Knowledge است؛ در صورت گم کردن هر دو کلید، امکان بازیابی وجود ندارد.',
-    copyRecoveryKey: 'کپی Recovery Key',
+      'سوشالایز کاملاً لوکال و بدون سرور واسط است؛ در صورت گم کردن هر دو رمز، امکان بازیابی وجود نخواهد داشت.',
+    copyRecoveryKey: 'کپی کلید بازیابی',
     copied: 'کپی شد',
-    recoveryConfirmCheckbox: 'تایید می‌کنم که Recovery Key را در جای امنی ذخیره کرده‌ام.',
-    finishSetupButton: 'تایید و ورود به اپ',
-    lockScreenTitle: 'اپ قفل است',
-    lockScreenSubtitle: 'برای باز کردن Vault و دسترسی به نشست‌ها، Master Password خود را وارد کنید.',
+    recoveryConfirmCheckbox: 'تایید می‌کنم که کلید بازیابی را در جای امنی ذخیره کرده‌ام.',
+    finishSetupButton: 'تایید و ورود به برنامه',
+    lockScreenTitle: 'برنامه قفل است',
+    lockScreenSubtitle: 'برای بازگشایی گاوصندوق و دسترسی به اکانت‌ها، رمز عبور اصلی را وارد کنید.',
     unlockButton: 'باز کردن قفل',
-    quickUnlockButton: 'باز کردن سریع با بیومتریک / Keychain',
-    quickUnlockHeading: 'باز کردن سریع (اختیاری)',
+    quickUnlockButton: 'بازگشایی سریع با کلید سیستم‌عامل',
+    quickUnlockHeading: 'بازگشایی سریع (اختیاری)',
     quickUnlockDescription:
-      'پیش‌فرض خاموش است. Master Password همیشه کلید اصلی باقی می‌ماند و در تغییر رمز/بازیابی این توکن پاک می‌شود.',
-    quickUnlockEnableButton: 'فعال‌سازی باز کردن سریع',
-    quickUnlockDisableButton: 'غیرفعال‌سازی باز کردن سریع',
-    quickUnlockUnavailable: 'Keychain امن روی این سیستم‌عامل در دسترس نیست؛ فقط Master Password استفاده می‌شود.',
+      'پیش‌فرض خاموش است. رمز عبور اصلی همیشه کلید اصلی می‌ماند و در تغییر رمز یا بازیابی، این توکن پاک می‌شود.',
+    quickUnlockEnableButton: 'فعال‌سازی بازگشایی سریع',
+    quickUnlockDisableButton: 'غیرفعال‌سازی بازگشایی سریع',
+    quickUnlockUnavailable: 'کلید امن سیستم‌عامل روی این دستگاه در دسترس نیست.',
     notificationPrivacyHeading: 'اعلان‌ها و حریم خصوصی',
-    notificationPrivacyToggle: 'مخفی کردن نام فرستنده و متن پیام در اعلان‌های دسکتاپ (Privacy Mode)',
-    backupHeading: 'پشتیبان‌گیری دستی و رمزنگاری‌شده',
+    notificationPrivacyToggle: 'مخفی کردن نام فرستنده و متن پیام در اعلان‌های دسکتاپ',
+    backupHeading: 'پشتیبان‌گیری رمزنگاری‌شده',
     backupDescription:
-      'خروجی و بازیابی فایل پشتیبان لوکال با رمز عبور مجزا (شامل Account Profileها، Network Route و تنظیمات).',
+      'خروجی یا بازیابی فایل پشتیبان لوکال با رمز عبور مجزا، شامل اکانت‌ها، مسیر شبکه و تنظیمات.',
     backupPassphraseLabel: 'رمز فایل پشتیبان',
     backupPassphrasePlaceholder: 'حداقل ۸ کاراکتر',
-    backupIncludeSessions: 'شامل آرشیو Sessionها (برای بازیابی روی همان سیستم‌عامل)',
-    exportBackupButton: 'خروجی پشتیبان (Export)',
-    importBackupButton: 'بازیابی پشتیبان (Import)',
-    backupExportedSuccess: 'فایل پشتیبان رمزنگاری‌شده با موفقیت ذخیره شد.',
+    backupIncludeSessions: 'شامل آرشیو نشست‌ها (برای همان سیستم‌عامل)',
+    exportBackupButton: 'خروجی پشتیبان',
+    importBackupButton: 'بازیابی پشتیبان',
+    backupExportedSuccess: 'فایل پشتیبان رمزنگاری‌شده ذخیره شد.',
     backupImportedSuccess: 'فایل پشتیبان با موفقیت بازیابی شد.',
     backupSessionsNotice:
-      'توجه: پس از انتقال Sessionها به دستگاه یا IP جدید، برخی پلتفرم‌ها ممکن است دوباره ورود یا 2FA بخواهند.',
-    updatesHeading: 'بررسی دستی آپدیت',
+      'توجه: پس از انتقال نشست‌ها به دستگاه یا IP جدید، برخی پلتفرم‌ها ممکن است دوباره ورود یا تایید دومرحله‌ای بخواهند.',
+    updatesHeading: 'به‌روزرسانی برنامه',
     checkUpdatesButton: 'بررسی آپدیت',
     checkingUpdates: 'در حال بررسی...',
     upToDateLabel: (version) => `نسخه فعلی (${version}) به‌روز است.`,
-    updateAvailableLabel: (latest) => `نسخه جدید ${latest} روی GitHub Releases موجود است.`,
-    autoCheckUpdatesToggle: 'بررسی خودکار و هشدار آپدیت جدید هنگام اجرای اپ',
+    updateAvailableLabel: (latest) => `نسخه جدید ${latest} منتشر شده است.`,
+    autoCheckUpdatesToggle: 'بررسی خودکار و هشدار آپدیت جدید هنگام اجرای برنامه',
     downloadUpdateButton: 'دانلود و آپدیت',
     openReleaseButton: 'دریافت از GitHub',
     downloadingUpdateLabel: (percent) => `در حال دانلود آپدیت... ${percent}%`,
     updateReadyLabel: (version) => `نسخه ${version} آماده نصب است.`,
     restartAndInstallButton: 'راه‌اندازی مجدد و نصب',
     dismissButton: 'بستن',
-    updateVaultLockNotice: 'قبل از نصب، Vault به‌صورت امن قفل و رمزنگاری می‌شود.',
+    updateVaultLockNotice: 'قبل از نصب، گاوصندوق به‌صورت امن قفل و رمزنگاری می‌شود.',
+    updateNoReleaseYet: 'هنوز نسخه منتشرشده‌ای در GitHub یافت نشد.',
+    updateCheckFailed: (status) => `بررسی آپدیت ناموفق بود (${status}).`,
+    updateNetworkError: 'خطای شبکه هنگام بررسی آپدیت. اتصال اینترنت را بررسی کنید.',
     unlocking: 'در حال بررسی...',
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
     hidePassword: 'مخفی کردن رمز',
-    forgotPasswordLink: 'فراموشی رمز عبور؟ بازیابی با Recovery Key',
-    recoveryUnlockTitle: 'بازیابی با Recovery Key',
+    forgotPasswordLink: 'فراموشی رمز عبور؟ بازیابی با کلید',
+    recoveryUnlockTitle: 'بازیابی رمز عبور اصلی',
     recoveryUnlockSubtitle:
-      'Recovery Key خود را وارد کرده و یک Master Password جدید تعیین کنید. کلید بازیابی قبلی باطل و کلید جدیدی صادر می‌شود.',
-    recoveryKeyInputLabel: 'Recovery Key',
+      'کلید بازیابی خود را وارد کنید و رمز عبور جدیدی بسازید. کلید قبلی باطل و کلید جدیدی صادر می‌شود.',
+    recoveryKeyInputLabel: 'کلید بازیابی',
     recoveryKeyInputPlaceholder: 'XXXX-XXXX-XXXX-...',
-    newMasterPasswordLabel: 'Master Password جدید',
+    newMasterPasswordLabel: 'رمز عبور جدید',
     resetPasswordButton: 'بازنشانی رمز و صدور کلید جدید',
     backToUnlock: 'بازگشت به صفحه قفل',
-    lostBothSecretsLink: 'هر دو کلید را گم کرده‌اید؟ پاکسازی Vault',
-    wipeTitle: 'پاکسازی کامل Vault',
+    lostBothSecretsLink: 'هر دو کلید را گم کرده‌اید؟ پاکسازی کامل',
+    wipeTitle: 'پاکسازی کامل گاوصندوق',
     wipeDescription:
-      'این عمل غیرقابل بازگشت است و تمام Account Profileها، تنظیمات و نشست‌های ذخیره‌شده را حذف می‌کند.',
-    wipeInputLabel: 'برای تایید عبارت WIPE را تایپ کنید',
+      'این کار غیرقابل بازگشت است و تمام اکانت‌ها، تنظیمات و نشست‌های ذخیره‌شده را حذف می‌کند.',
+    wipeInputLabel: 'برای تایید، عبارت WIPE را بنویسید',
     wipeInputPlaceholder: 'WIPE',
     wipeConfirmButton: 'پاکسازی و شروع مجدد',
     wipeCancelButton: 'انصراف',
     settingsButton: 'تنظیمات',
-    settingsTitle: 'تنظیمات امنیت و Vault',
-    settingsDescription: 'تغییر Master Password یا پاکسازی کامل Vault لوکال.',
-    autoLockHeading: 'قفل خودکار (Strict Lock)',
-    autoLockLabel: 'مدت بی‌کاری تا قفل خودکار',
+    settingsTitle: 'تنظیمات برنامه',
+    settingsDescription: 'مدیریت امنیت، مسیر شبکه، پشتیبان‌گیری و آپدیت.',
+    tabSecurity: 'امنیت',
+    tabNetwork: 'شبکه',
+    tabBackupUpdates: 'پشتیبان و آپدیت',
+    autoLockHeading: 'قفل خودکار',
+    autoLockLabel: 'مدت بی‌کاری تا قفل شدن خودکار',
     autoLockDisabled: 'غیرفعال',
     autoLockMinutesOption: (minutes) => `${minutes} دقیقه`,
-    defaultNetworkHeading: 'مسیر شبکه پیش‌فرض (Network Route)',
+    defaultNetworkHeading: 'مسیر شبکه پیش‌فرض',
     profileNetworkLabel: 'مسیر شبکه این اکانت',
-    routeInherit: 'ارث‌بری از پیش‌فرض کلی',
+    routeInherit: 'استفاده از پیش‌فرض کلی',
     routeSystem: 'تنظیمات سیستم (System)',
-    routeDirect: 'مستقیم (Direct)',
+    routeDirect: 'اتصال مستقیم (Direct)',
     routeProxy: 'پروکسی اختصاصی (HTTP / SOCKS5)',
     proxyProtocolLabel: 'پروتکل',
     proxyHostLabel: 'آدرس سرور',
@@ -282,7 +299,7 @@ export const COPY: Record<Locale, UiCopy> = {
     optionalPlaceholder: 'اختیاری',
     webrtcProtectionNote: 'محافظت WebRTC و حالت fail-closed فعال است',
     testConnectionButton: 'تست اتصال',
-    testingConnection: 'در حال بررسی...',
+    testingConnection: 'در حال تست...',
     proxyReachable: (latencyMs) => `در دسترس (${latencyMs}ms)`,
     proxyUnreachable: 'پروکسی در دسترس نیست (ترافیک مستقیم ارسال نمی‌شود).',
     invalidProxyHost: 'فقط hostname یا IP معتبر بدون پروتکل وارد کنید.',
@@ -291,36 +308,36 @@ export const COPY: Record<Locale, UiCopy> = {
     routeSavedSuccess: 'مسیر شبکه پیش‌فرض ذخیره شد.',
     localeOverrideLabel: 'زبان اختیاری (Accept-Language)',
     timezoneOverrideLabel: 'منطقه زمانی اختیاری (IANA)',
-    manualRegionHint: 'اختیاری؛ فقط در صورت نیاز برای هماهنگی دستی با کشور پروکسی.',
+    manualRegionHint: 'اختیاری؛ فقط برای هماهنگی دستی با کشور پروکسی.',
     routeChipDirect: 'Direct',
     routeChipSystem: 'System',
     routeChipProxy: 'Proxy',
-    permissionsHeading: 'مجوزهای ذخیره‌شده این اکانت',
+    permissionsHeading: 'مجوزهای ذخیره‌شده',
     permissionAllowed: 'مجاز',
     permissionDenied: 'مسدود',
-    revokeButton: 'لغو مجوز',
+    revokeButton: 'لغو',
     permissionLabels: {
       camera: 'دوربین',
       microphone: 'میکروفون',
       screen: 'اشتراک صفحه',
       geolocation: 'موقعیت مکانی'
     },
-    changePasswordHeading: 'تغییر Master Password',
-    currentPasswordLabel: 'Master Password فعلی',
+    changePasswordHeading: 'تغییر رمز عبور اصلی',
+    currentPasswordLabel: 'رمز عبور فعلی',
     changePasswordButton: 'به‌روزرسانی رمز عبور',
-    passwordChangedSuccess: 'Master Password با موفقیت تغییر کرد.',
+    passwordChangedSuccess: 'رمز عبور اصلی با موفقیت تغییر کرد.',
     dangerZoneHeading: 'منطقه خطر',
-    dangerZoneDescription: 'حذف کامل Vault و بازگشت به راه‌اندازی اولیه.',
-    wipeVaultButton: 'پاکسازی کامل Vault',
+    dangerZoneDescription: 'حذف کامل گاوصندوق و بازگشت به راه‌اندازی اولیه.',
+    wipeVaultButton: 'پاکسازی کامل',
     sidebarTitle: 'Socialize',
-    sidebarAccountsHeading: 'Account Profileها',
-    sidebarNoAccounts: 'هنوز Account Profileای اضافه نشده است.',
-    sidebarSettingsHeading: 'تنظیمات',
+    sidebarAccountsHeading: 'اکانت‌ها',
+    sidebarNoAccounts: 'هنوز اکانتی اضافه نشده است. برای شروع یکی از پلتفرم‌ها را انتخاب کنید.',
+    sidebarSettingsHeading: 'مدیریت',
     addAccountButton: 'افزودن اکانت',
-    addAccountTitle: 'افزودن Account Profile جدید',
+    addAccountTitle: 'افزودن اکانت جدید',
     addAccountDescription:
-      'هر Account Profile یک نشست مرورگر کاملاً ایزوله با کوکی‌ها و حافظه جداگانه دارد.',
-    editAccountTitle: 'ویرایش Account Profile',
+      'هر اکانت در نشست مرورگر کاملاً ایزوله با کوکی‌ها و حافظه جداگانه اجرا می‌شود.',
+    editAccountTitle: 'ویرایش اکانت',
     platformLabel: 'پلتفرم',
     accountLabelInput: 'نام نمایشی اکانت',
     accountLabelPlaceholder: 'مثلاً شخصی یا کاری',
@@ -336,36 +353,46 @@ export const COPY: Record<Locale, UiCopy> = {
     moveUpAria: 'انتقال به بالا',
     moveDownAria: 'انتقال به پایین',
     deleteProfileAria: 'حذف اکانت',
-    deleteProfileTitle: 'حذف Account Profile',
+    deleteProfileTitle: 'حذف اکانت',
     deleteProfileDescription:
-      'این اکانت و تمام کوکی‌ها و حافظه ایزوله آن روی این دستگاه پاک می‌شوند.',
+      'این اکانت و تمام کوکی‌ها و حافظه ایزوله آن از روی این دستگاه پاک می‌شوند.',
     deleteConfirmButton: 'حذف اکانت',
     suspendedBadge: 'معلق',
-    suspendedViewTitle: 'این Account Profile معلق است',
-    suspendedViewSubtitle: 'نشست مرورگر این اکانت از حافظه خارج شده است. برای باز شدن دوباره آن را فعال کنید.',
+    suspendedViewTitle: 'این اکانت معلق است',
+    suspendedViewSubtitle: 'نشست مرورگر این اکانت از حافظه خارج شده است. برای ادامه آن را فعال کنید.',
     resumeNowButton: 'فعال‌سازی و باز کردن',
-    statusUnlocked: 'Vault باز است',
+    statusUnlocked: 'رمزنگاری‌شده و باز',
     statusLocalOnly: '۱۰۰٪ لوکال · بدون تله‌متری',
-    welcomeTitle: 'یک Account Profile اضافه کنید یا انتخاب کنید',
+    welcomeTitle: 'یک اکانت اضافه یا انتخاب کنید',
     welcomeSubtitle:
-      'هر شبکه اجتماعی در نسخه وب رسمی و نشست کاملاً ایزوله خودش باز می‌شود، بدون اسکریپت تزریقی یا جعل تصادفی اثرانگشت.',
+      'هر پلتفرم در نسخه وب رسمی و نشست کاملاً ایزوله خودش باز می‌شود؛ بدون اسکریپت تزریقی یا جعل اثرانگشت.',
     supportedPlatformsHeading: 'پلتفرم‌های پشتیبانی‌شده',
-    nextStepHint: 'برای قفل کردن فوری Vault از دکمه «قفل کردن» در نوار کناری استفاده کنید.',
-    passwordMismatch: 'تکرار Master Password مطابقت ندارد.',
-    passwordTooShort: 'Master Password باید حداقل ۸ کاراکتر باشد.',
+    platformCategories: {
+      instagram: 'شبکه اجتماعی',
+      facebook: 'شبکه اجتماعی',
+      whatsapp: 'پیام‌رسان',
+      x: 'میکروبلاگ',
+      telegram: 'پیام‌رسان',
+      bale: 'پیام‌رسان داخلی',
+      eitaa: 'پیام‌رسان داخلی',
+      reddit: 'انجمن و گفتگو'
+    },
+    nextStepHint: 'قفل فوری برنامه در هر لحظه:',
+    passwordMismatch: 'تکرار رمز عبور اصلی مطابقت ندارد.',
+    passwordTooShort: 'رمز عبور اصلی باید حداقل ۸ کاراکتر باشد.',
     labelRequired: 'نام نمایشی اکانت الزامی است.',
     closeLabel: 'بستن',
     errors: {
       VALIDATION_ERROR: 'اطلاعات واردشده معتبر نیست.',
-      INVALID_CREDENTIALS: 'Master Password نادرست است.',
-      INVALID_RECOVERY_KEY: 'Recovery Key نادرست است.',
-      VAULT_ALREADY_INITIALIZED: 'Vault قبلاً راه‌اندازی شده است.',
-      VAULT_NOT_INITIALIZED: 'Vault هنوز راه‌اندازی نشده است.',
-      VAULT_LOCKED: 'ابتدا باید قفل Vault باز شود.',
-      VAULT_CORRUPTED: 'فایل Vault معتبر نیست یا آسیب دیده است.',
-      BACKUP_INVALID: 'فایل انتخاب‌شده یک پشتیبان معتبر نیست.',
-      KEYCHAIN_UNAVAILABLE: 'Keychain امن روی این سیستم‌عامل در دسترس نیست.',
-      PROFILE_NOT_FOUND: 'Account Profile مورد نظر پیدا نشد.',
+      INVALID_CREDENTIALS: 'رمز عبور اصلی نادرست است.',
+      INVALID_RECOVERY_KEY: 'کلید بازیابی نادرست است.',
+      VAULT_ALREADY_INITIALIZED: 'گاوصندوق قبلاً راه‌اندازی شده است.',
+      VAULT_NOT_INITIALIZED: 'گاوصندوق هنوز راه‌اندازی نشده است.',
+      VAULT_LOCKED: 'ابتدا باید قفل برنامه باز شود.',
+      VAULT_CORRUPTED: 'فایل گاوصندوق معتبر نیست یا آسیب دیده است.',
+      BACKUP_INVALID: 'فایل انتخاب‌شده پشتیبان معتبری نیست.',
+      KEYCHAIN_UNAVAILABLE: 'کلید امن سیستم‌عامل در دسترس نیست.',
+      PROFILE_NOT_FOUND: 'اکانت مورد نظر پیدا نشد.',
       INTERNAL_ERROR: 'خطای غیرمنتظره‌ای رخ داد. دوباره تلاش کنید.'
     }
   },
@@ -374,6 +401,8 @@ export const COPY: Record<Locale, UiCopy> = {
     brandTagline: 'Isolated, encrypted official web sessions',
     languageLabel: 'Interface language',
     switchToOtherLocale: 'فارسی',
+    themeToDark: 'Dark mode',
+    themeToLight: 'Light mode',
     onboardingTitle: 'Create your encrypted Vault',
     onboardingSubtitle:
       'Set a Master Password to protect your local Vault, settings, and isolated Platform sessions on this device.',
@@ -409,7 +438,7 @@ export const COPY: Record<Locale, UiCopy> = {
     quickUnlockDisableButton: 'Disable quick unlock',
     quickUnlockUnavailable: 'Secure OS keychain is unavailable here; using Master Password only.',
     notificationPrivacyHeading: 'Notifications & privacy',
-    notificationPrivacyToggle: 'Hide sender names and message previews in OS notifications (Privacy Mode)',
+    notificationPrivacyToggle: 'Hide sender names and message previews in OS notifications',
     backupHeading: 'Encrypted local backup',
     backupDescription:
       'Export or import a passphrase-protected backup file containing Account Profiles, Network Routes, and settings.',
@@ -422,7 +451,7 @@ export const COPY: Record<Locale, UiCopy> = {
     backupImportedSuccess: 'Backup imported successfully.',
     backupSessionsNotice:
       'Notice: Platforms may still prompt for fresh login or 2FA after moving Session archives across devices or IPs.',
-    updatesHeading: 'Manual update check',
+    updatesHeading: 'Updates',
     checkUpdatesButton: 'Check for updates',
     checkingUpdates: 'Checking...',
     upToDateLabel: (version) => `You are up to date (v${version}).`,
@@ -435,6 +464,9 @@ export const COPY: Record<Locale, UiCopy> = {
     restartAndInstallButton: 'Restart & Install',
     dismissButton: 'Dismiss',
     updateVaultLockNotice: 'Your Vault will be locked and encrypted safely before restarting.',
+    updateNoReleaseYet: 'No published release found yet.',
+    updateCheckFailed: (status) => `Release check failed (${status}).`,
+    updateNetworkError: 'Network error while checking for updates.',
     unlocking: 'Verifying...',
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',
@@ -457,9 +489,12 @@ export const COPY: Record<Locale, UiCopy> = {
     wipeConfirmButton: 'Wipe & Start Over',
     wipeCancelButton: 'Cancel',
     settingsButton: 'Settings',
-    settingsTitle: 'Vault & Security Settings',
-    settingsDescription: 'Change your Master Password or permanently wipe the local Vault.',
-    autoLockHeading: 'Auto-Lock (Strict Lock)',
+    settingsTitle: 'Settings',
+    settingsDescription: 'Manage security, Network Routes, encrypted backups, and updates.',
+    tabSecurity: 'Security',
+    tabNetwork: 'Network',
+    tabBackupUpdates: 'Backup & Updates',
+    autoLockHeading: 'Auto-Lock',
     autoLockLabel: 'Lock automatically after inactivity',
     autoLockDisabled: 'Disabled',
     autoLockMinutesOption: (minutes) => `${minutes} min`,
@@ -484,8 +519,8 @@ export const COPY: Record<Locale, UiCopy> = {
     invalidProxyPort: 'Port must be an integer between 1 and 65535.',
     saveRouteButton: 'Save Network Route',
     routeSavedSuccess: 'Default Network Route saved.',
-    localeOverrideLabel: 'Optional locale override (Accept-Language)',
-    timezoneOverrideLabel: 'Optional timezone override (IANA)',
+    localeOverrideLabel: 'Locale override (Accept-Language)',
+    timezoneOverrideLabel: 'Timezone override (IANA)',
     manualRegionHint: 'Optional; only set manually to align with your proxy region.',
     routeChipDirect: 'Direct',
     routeChipSystem: 'System',
@@ -508,9 +543,9 @@ export const COPY: Record<Locale, UiCopy> = {
     dangerZoneDescription: 'Permanently delete the Vault and return to first-run onboarding.',
     wipeVaultButton: 'Wipe Vault',
     sidebarTitle: 'Socialize',
-    sidebarAccountsHeading: 'Account Profiles',
-    sidebarNoAccounts: 'No Account Profiles added yet.',
-    sidebarSettingsHeading: 'Settings',
+    sidebarAccountsHeading: 'Accounts',
+    sidebarNoAccounts: 'No accounts yet. Pick a Platform to open your first isolated session.',
+    sidebarSettingsHeading: 'Manage',
     addAccountButton: 'Add Account',
     addAccountTitle: 'Add Account Profile',
     addAccountDescription:
@@ -539,13 +574,23 @@ export const COPY: Record<Locale, UiCopy> = {
     suspendedViewTitle: 'This Account Profile is suspended',
     suspendedViewSubtitle: 'Its browser view has been unloaded from memory. Resume it to continue.',
     resumeNowButton: 'Resume & Open',
-    statusUnlocked: 'Vault unlocked',
+    statusUnlocked: 'Encrypted & unlocked',
     statusLocalOnly: '100% local · Zero telemetry',
     welcomeTitle: 'Add or select an Account Profile',
     welcomeSubtitle:
       'Each Platform opens its official web app inside an isolated Chromium session with no injected scripts or random fingerprint spoofing.',
     supportedPlatformsHeading: 'Supported Platforms',
-    nextStepHint: 'Use "Lock Vault" in the sidebar at any time to clear keys from memory.',
+    platformCategories: {
+      instagram: 'Social network',
+      facebook: 'Social network',
+      whatsapp: 'Messaging',
+      x: 'Microblog',
+      telegram: 'Messaging',
+      bale: 'Messaging',
+      eitaa: 'Messaging',
+      reddit: 'Communities'
+    },
+    nextStepHint: 'Instant Strict Lock shortcut:',
     passwordMismatch: 'Master Passwords do not match.',
     passwordTooShort: 'Master Password must be at least 8 characters.',
     labelRequired: 'Display label is required.',
@@ -564,6 +609,21 @@ export const COPY: Record<Locale, UiCopy> = {
       INTERNAL_ERROR: 'An unexpected error occurred. Please try again.'
     }
   }
+}
+
+export function localizeUpdateError(message: string, t: UiCopy): string {
+  const normalized = message.trim()
+  if (/no published release found/i.test(normalized)) {
+    return t.updateNoReleaseYet
+  }
+  const statusMatch = /^Release check failed \((\d+)\)$/i.exec(normalized)
+  if (statusMatch) {
+    return t.updateCheckFailed(statusMatch[1])
+  }
+  if (/network error|fetch failed|enotfound|econnrefused|etimedout/i.test(normalized)) {
+    return t.updateNetworkError
+  }
+  return normalized
 }
 
 export function getPasswordStrength(password: string): 'weak' | 'fair' | 'strong' {

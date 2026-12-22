@@ -154,10 +154,12 @@ export function NetworkRouteFields({
       </Select>
 
       {draft.mode === 'proxy' && (
-        <div className="flex flex-col gap-3 rounded-xl border border-separator-border bg-background-secondary-default p-3">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="flex flex-col gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[120px_1fr_92px] items-end">
             <Select
               label={t.proxyProtocolLabel}
+              size="sm"
+              triggerClassName="h-8 py-0"
               selectedKey={draft.protocol}
               onSelectionChange={(key) => {
                 setTestResult(null)
@@ -174,6 +176,7 @@ export function NetworkRouteFields({
 
             <Input
               label={t.proxyHostLabel}
+              size="small"
               placeholder="127.0.0.1"
               inputDir="ltr"
               value={draft.host}
@@ -186,6 +189,7 @@ export function NetworkRouteFields({
 
             <Input
               label={t.proxyPortLabel}
+              size="small"
               placeholder="1080"
               inputDir="ltr"
               value={draft.port}
@@ -197,9 +201,10 @@ export function NetworkRouteFields({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Input
               label={t.proxyUsernameLabel}
+              size="small"
               placeholder={t.optionalPlaceholder}
               inputDir="ltr"
               value={draft.username}
@@ -207,6 +212,7 @@ export function NetworkRouteFields({
             />
             <Input
               label={t.proxyPasswordLabel}
+              size="small"
               type="password"
               placeholder={t.optionalPlaceholder}
               inputDir="ltr"
@@ -215,7 +221,7 @@ export function NetworkRouteFields({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-separator-border pt-2.5">
             <div className="flex items-center gap-1.5 text-caption-1-medium text-text-secondary">
               <RiShieldCheckLine className="size-3.5 text-status-lime-text shrink-0" aria-hidden />
               <span>{t.webrtcProtectionNote}</span>
