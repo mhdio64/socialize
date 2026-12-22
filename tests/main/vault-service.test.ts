@@ -91,7 +91,11 @@ describe('VaultService', () => {
     expect(confirmed.ok).toBe(true)
     if (!confirmed.ok) return
     expect(confirmed.data.status).toBe('unlocked')
-    expect(confirmed.data.settings).toEqual({ locale: 'fa', idleLockMinutes: 15 })
+    expect(confirmed.data.settings).toEqual({
+      locale: 'fa',
+      idleLockMinutes: 15,
+      defaultNetworkRoute: { mode: 'system' }
+    })
     expect(confirmed.data.profiles).toEqual([])
 
     // Locking destroys live views and clears decrypted metadata from state responses.
@@ -117,7 +121,11 @@ describe('VaultService', () => {
     expect(unlocked.ok).toBe(true)
     if (!unlocked.ok) return
     expect(unlocked.data.status).toBe('unlocked')
-    expect(unlocked.data.settings).toEqual({ locale: 'fa', idleLockMinutes: 15 })
+    expect(unlocked.data.settings).toEqual({
+      locale: 'fa',
+      idleLockMinutes: 15,
+      defaultNetworkRoute: { mode: 'system' }
+    })
   })
 
   it('rejects weak passwords and double initialization', async () => {

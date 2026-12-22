@@ -21,12 +21,20 @@ import {
   type AccountProfile,
   type AppErrorCode,
   type Locale,
+  type NetworkRoute,
+  type NetworkTestResult,
   type PlatformId,
   SUPPORTED_PLATFORMS,
   type TelegramClientVariant
 } from '@shared/types'
 import type { UiCopy } from '../../lib/i18n'
 import { PlatformIcon } from './profile-icon'
+import {
+  NetworkRouteFields,
+  type NetworkRouteDraft,
+  draftToRoute,
+  routeToDraft
+} from './network-route-fields'
 
 interface ProfileFormModalProps {
   isOpen: boolean
@@ -40,7 +48,11 @@ interface ProfileFormModalProps {
     platform: PlatformId
     label: string
     telegramVariant?: TelegramClientVariant
+    networkRoute?: NetworkRoute | null
+    localeOverride?: string | null
+    timezoneOverride?: string | null
   }) => Promise<AppErrorCode | null>
+  onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
 }
 
 export function ProfileFormModal({
@@ -51,11 +63,15 @@ export function ProfileFormModal({
   initialPlatform = 'telegram',
   locale,
   t,
-  onSubmit
+  onSubmit,
+  onTestRoute
 }: ProfileFormModalProps) {
   const [platform, setPlatform] = useState<PlatformId>(initialPlatform)
   const [label, setLabel] = useState('')
   const [telegramVariant, setTelegramVariant] = useState<TelegramClientVariant>('webk')
+  const [routeDraft, setRouteDraft] = useState<NetworkRouteDraft>(() => routeToDraft(undefined, true))
+  const [localeOverride, setLocaleOverride] = useState('')
+  const [timezoneOverride, setTimezoneOverride] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,10 +82,16 @@ export function ProfileFormModal({
       setPlatform(initialProfile.platform)
       setLabel(initialProfile.label)
       setTelegramVariant(initialProfile.telegramVariant ?? 'webk')
+      setRouteDraft(routeToDraft(initialProfile.networkRoute, true))
+      setLocaleOverride(initialProfile.localeOverride ?? '')
+      setTimezoneOverride(initialProfile.timezoneOverride ?? '')
     } else {
       setPlatform(initialPlatform)
       setLabel('')
       setTelegramVariant('webk')
+      setRouteDraft(routeToDraft(undefined, true))
+      setLocaleOverride('')
+      setTimezoneOverride('')
     }
   }, [isOpen, mode, initialProfile, initialPlatform])
 
@@ -79,13 +101,23 @@ export function ProfileFormModal({
       setError(t.labelRequired)
       return
     }
+    const builtRoute = draftToRoute(routeDraft, t)
+    if (!builtRoute.ok) {
+      setError(builtRoute.error)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
+      const trimmedLocale = localeOverride.trim()
+      const trimmedTimezone = timezoneOverride.trim()
       const code = await onSubmit({
         platform,
         label: label.trim(),
-        ...(platform === 'telegram' ? { telegramVariant } : {})
+        ...(platform === 'telegram' ? { telegramVariant } : {}),
+        networkRoute: builtRoute.route,
+        localeOverride: trimmedLocale || (mode === 'edit' ? null : undefined),
+        timezoneOverride: trimmedTimezone || (mode === 'edit' ? null : undefined)
       })
       if (code) {
         setError(t.errors[code])
@@ -98,7 +130,7 @@ export function ProfileFormModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="sm">
+    <Modal isOpen={isOpen} onOpenChange={onOpenChange} size="md">
       <form onSubmit={handleFormSubmit} className="flex flex-col gap-2" noValidate>
         <ModalHeader
           title={mode === 'create' ? t.addAccountTitle : t.editAccountTitle}
@@ -151,6 +183,44 @@ export function ProfileFormModal({
               </SelectItem>
             </Select>
           )}
+
+          <Divider />
+
+          <NetworkRouteFields
+            label={t.profileNetworkLabel}
+            draft={routeDraft}
+            onChange={(next) => {
+              setRouteDraft(next)
+              if (error) setError(null)
+            }}
+            allowInherit
+            t={t}
+            onTestRoute={onTestRoute}
+          />
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Input
+              label={t.localeOverrideLabel}
+              placeholder="en-US"
+              inputDir="ltr"
+              value={localeOverride}
+              onChange={(val) => {
+                setLocaleOverride(val)
+                if (error) setError(null)
+              }}
+            />
+            <Input
+              label={t.timezoneOverrideLabel}
+              placeholder="Europe/Berlin"
+              inputDir="ltr"
+              value={timezoneOverride}
+              onChange={(val) => {
+                setTimezoneOverride(val)
+                if (error) setError(null)
+              }}
+            />
+          </div>
+          <p className="text-caption-1-medium text-text-tertiary">{t.manualRegionHint}</p>
         </ModalBody>
         <ModalFooter>
           <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
@@ -243,8 +313,11 @@ interface SecuritySettingsModalProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   idleLockMinutes: number
+  defaultNetworkRoute: NetworkRoute
   t: UiCopy
   onUpdateIdleLock: (minutes: number) => Promise<void>
+  onUpdateDefaultRoute: (route: NetworkRoute) => Promise<AppErrorCode | null>
+  onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AppErrorCode | null>
   onOpenWipe: () => void
 }
@@ -255,11 +328,21 @@ export function SecuritySettingsModal({
   isOpen,
   onOpenChange,
   idleLockMinutes,
+  defaultNetworkRoute,
   t,
   onUpdateIdleLock,
+  onUpdateDefaultRoute,
+  onTestRoute,
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
+  const [routeDraft, setRouteDraft] = useState<NetworkRouteDraft>(() =>
+    routeToDraft(defaultNetworkRoute, false)
+  )
+  const [routeError, setRouteError] = useState<string | null>(null)
+  const [routeSaved, setRouteSaved] = useState(false)
+  const [routeBusy, setRouteBusy] = useState(false)
+
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmNewPassword, setConfirmNewPassword] = useState('')
@@ -269,12 +352,36 @@ export function SecuritySettingsModal({
 
   useEffect(() => {
     if (!isOpen) return
+    setRouteDraft(routeToDraft(defaultNetworkRoute, false))
+    setRouteError(null)
+    setRouteSaved(false)
     setCurrentPassword('')
     setNewPassword('')
     setConfirmNewPassword('')
     setError(null)
     setSuccess(false)
-  }, [isOpen])
+  }, [isOpen, defaultNetworkRoute])
+
+  const handleSaveDefaultRoute = async () => {
+    setRouteError(null)
+    setRouteSaved(false)
+    const built = draftToRoute(routeDraft, t)
+    if (!built.ok || !built.route) {
+      setRouteError(built.ok ? t.invalidProxyHost : built.error)
+      return
+    }
+    setRouteBusy(true)
+    try {
+      const code = await onUpdateDefaultRoute(built.route)
+      if (code) {
+        setRouteError(t.errors[code])
+      } else {
+        setRouteSaved(true)
+      }
+    } finally {
+      setRouteBusy(false)
+    }
+  }
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -337,6 +444,46 @@ export function SecuritySettingsModal({
               )
             })}
           </Select>
+        </div>
+
+        <Divider />
+
+        <div className="flex flex-col gap-3">
+          <p className="text-body-medium text-text-primary">{t.defaultNetworkHeading}</p>
+          <NetworkRouteFields
+            label={t.defaultNetworkHeading}
+            draft={routeDraft}
+            onChange={(next) => {
+              setRouteDraft(next)
+              if (routeError) setRouteError(null)
+              if (routeSaved) setRouteSaved(false)
+            }}
+            allowInherit={false}
+            t={t}
+            onTestRoute={onTestRoute}
+          />
+          {routeError && (
+            <p className="text-body-2-medium text-text-error-primary" role="alert">
+              {routeError}
+            </p>
+          )}
+          {routeSaved && (
+            <div className="flex items-center gap-2 rounded-xl border border-separator-border bg-status-lime-background/50 px-3 py-2 text-body-2-medium text-status-lime-text">
+              <RiShieldCheckLine className="size-4 shrink-0" aria-hidden />
+              <span>{t.routeSavedSuccess}</span>
+            </div>
+          )}
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={routeBusy}
+              onClick={handleSaveDefaultRoute}
+            >
+              {t.saveRouteButton}
+            </Button>
+          </div>
         </div>
 
         <Divider />

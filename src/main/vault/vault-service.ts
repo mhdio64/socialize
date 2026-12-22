@@ -4,6 +4,8 @@ import {
   type AppStateSnapshot,
   type CreateProfileInput,
   type Locale,
+  type NetworkRoute,
+  type NetworkTestResult,
   type SetupVaultResult,
   type SocializeResult,
   type UiPrefs,
@@ -13,7 +15,12 @@ import {
   resolvePlatformUrl
 } from '@shared/types'
 import { MIN_MASTER_PASSWORD_LENGTH } from '@shared/ipc'
-import type { ProfileViewHostAdapter } from '../browser/profile-view-host'
+import type { ProfileRuntimePolicy, ProfileViewHostAdapter } from '../browser/profile-view-host'
+import {
+  DEFAULT_NETWORK_ROUTE,
+  probeNetworkRoute,
+  resolveEffectiveNetworkRoute
+} from '../network/network-route'
 import {
   AAD_MASTER_SLOT,
   AAD_PAYLOAD,
@@ -53,6 +60,7 @@ export interface VaultServiceOptions {
   storage: VaultStorageAdapter
   viewHost?: ProfileViewHostAdapter
   sessionStore?: SessionArchiveAdapter
+  networkProbe?: (route: NetworkRoute) => Promise<NetworkTestResult>
   clock?: () => number
   kdfParams?: KdfParams
   idGenerator?: () => string
@@ -91,6 +99,16 @@ function isValidVaultPayload(value: unknown): value is VaultPayload {
   )
 }
 
+function normalizeVaultPayload(raw: VaultPayload): VaultPayload {
+  return {
+    ...raw,
+    settings: {
+      ...raw.settings,
+      defaultNetworkRoute: raw.settings.defaultNetworkRoute ?? DEFAULT_NETWORK_ROUTE
+    }
+  }
+}
+
 function sortProfiles(profiles: AccountProfile[]): AccountProfile[] {
   return [...profiles].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
 }
@@ -114,6 +132,7 @@ export class VaultService {
   private readonly storage: VaultStorageAdapter
   private readonly viewHost: ProfileViewHostAdapter | null
   private readonly sessionStore: SessionArchiveAdapter | null
+  private readonly networkProbe: (route: NetworkRoute) => Promise<NetworkTestResult>
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
   private readonly idGenerator: () => string
@@ -132,6 +151,7 @@ export class VaultService {
     this.storage = options.storage
     this.viewHost = options.viewHost ?? null
     this.sessionStore = options.sessionStore ?? null
+    this.networkProbe = options.networkProbe ?? probeNetworkRoute
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
     this.idGenerator = options.idGenerator ?? (() => randomUUID())
@@ -256,7 +276,8 @@ export class VaultService {
       version: 1,
       settings: {
         locale: this.cachedLocale,
-        idleLockMinutes: DEFAULT_IDLE_LOCK_MINUTES
+        idleLockMinutes: DEFAULT_IDLE_LOCK_MINUTES,
+        defaultNetworkRoute: DEFAULT_NETWORK_ROUTE
       },
       profiles: [],
       sessionArchives: {}
@@ -330,8 +351,8 @@ export class VaultService {
       this.clearMemory()
       this.dek = candidateDek
       this.envelope = envResult.data
-      this.payload = parsedPayload
-      this.cachedLocale = parsedPayload.settings.locale
+      this.payload = normalizeVaultPayload(parsedPayload)
+      this.cachedLocale = this.payload.settings.locale
       this.awaitingRecoveryConfirmation = false
 
       await this.storage.writeUiPrefs({ locale: this.cachedLocale })
@@ -392,8 +413,8 @@ export class VaultService {
       this.clearMemory()
       this.dek = candidateDek
       this.envelope = updatedEnvelope
-      this.payload = parsedPayload
-      this.cachedLocale = parsedPayload.settings.locale
+      this.payload = normalizeVaultPayload(parsedPayload)
+      this.cachedLocale = this.payload.settings.locale
       this.awaitingRecoveryConfirmation = true
 
       await this.storage.writeUiPrefs({ locale: this.cachedLocale })
@@ -511,6 +532,15 @@ export class VaultService {
     return this.updateSettings({ locale })
   }
 
+  private buildRuntimePolicy(profile: AccountProfile): ProfileRuntimePolicy {
+    const globalRoute = this.payload?.settings.defaultNetworkRoute ?? DEFAULT_NETWORK_ROUTE
+    return {
+      route: resolveEffectiveNetworkRoute(globalRoute, profile.networkRoute),
+      localeOverride: profile.localeOverride,
+      timezoneOverride: profile.timezoneOverride
+    }
+  }
+
   async updateSettings(patch: Partial<VaultSettings>): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
 
@@ -525,14 +555,33 @@ export class VaultService {
         settings: {
           ...this.payload.settings,
           ...(patch.locale !== undefined ? { locale: patch.locale } : {}),
-          ...(patch.idleLockMinutes !== undefined ? { idleLockMinutes: patch.idleLockMinutes } : {})
+          ...(patch.idleLockMinutes !== undefined ? { idleLockMinutes: patch.idleLockMinutes } : {}),
+          ...(patch.defaultNetworkRoute !== undefined
+            ? { defaultNetworkRoute: patch.defaultNetworkRoute }
+            : {})
         }
       }
       await this.persistPayload(updatedPayload)
+
+      if (patch.defaultNetworkRoute !== undefined) {
+        for (const profile of updatedPayload.profiles) {
+          if (!profile.networkRoute && !profile.suspended) {
+            await this.viewHost?.updateProfileRuntime?.(
+              profile.id,
+              this.buildRuntimePolicy(profile)
+            )
+          }
+        }
+      }
     }
 
     const exists = await this.storage.vaultExists()
     return ok(this.buildSnapshot(exists))
+  }
+
+  async testNetworkRoute(route: NetworkRoute): Promise<SocializeResult<NetworkTestResult>> {
+    const result = await this.networkProbe(route)
+    return ok(result)
   }
 
   private async prepareProfileSessionPath(profileId: string): Promise<string | undefined> {
@@ -557,6 +606,9 @@ export class VaultService {
       label: input.label.trim(),
       partitionId: `persist:profile_${id}`,
       ...(input.platform === 'telegram' ? { telegramVariant: input.telegramVariant ?? 'webk' } : {}),
+      ...(input.networkRoute ? { networkRoute: input.networkRoute } : {}),
+      ...(input.localeOverride ? { localeOverride: input.localeOverride } : {}),
+      ...(input.timezoneOverride ? { timezoneOverride: input.timezoneOverride } : {}),
       order: maxOrder + 1,
       suspended: false,
       createdAt: now,
@@ -571,10 +623,11 @@ export class VaultService {
 
     this.activeProfileId = profile.id
     const sessionPath = await this.prepareProfileSessionPath(profile.id)
-    this.viewHost?.showProfile(
+    await this.viewHost?.showProfile(
       profile,
       resolvePlatformUrl(profile.platform, profile.telegramVariant),
-      sessionPath
+      sessionPath,
+      this.buildRuntimePolicy(profile)
     )
     return ok(this.buildSnapshot(true))
   }
@@ -603,12 +656,34 @@ export class VaultService {
       updatedAt: this.clock()
     }
 
+    if (input.networkRoute === null) {
+      delete updated.networkRoute
+    } else if (input.networkRoute !== undefined) {
+      updated.networkRoute = input.networkRoute
+    }
+
+    if (input.localeOverride === null) {
+      delete updated.localeOverride
+    } else if (input.localeOverride !== undefined) {
+      updated.localeOverride = input.localeOverride
+    }
+
+    if (input.timezoneOverride === null) {
+      delete updated.timezoneOverride
+    } else if (input.timezoneOverride !== undefined) {
+      updated.timezoneOverride = input.timezoneOverride
+    }
+
     const nextProfiles = [...this.payload.profiles]
     nextProfiles[index] = updated
     await this.persistPayload({
       ...this.payload,
       profiles: nextProfiles
     })
+
+    if (!updated.suspended) {
+      await this.viewHost?.updateProfileRuntime?.(updated.id, this.buildRuntimePolicy(updated))
+    }
 
     if (
       updated.platform === 'telegram' &&
@@ -679,10 +754,11 @@ export class VaultService {
 
     this.activeProfileId = profile.id
     const sessionPath = await this.prepareProfileSessionPath(profile.id)
-    this.viewHost?.showProfile(
+    await this.viewHost?.showProfile(
       profile,
       resolvePlatformUrl(profile.platform, profile.telegramVariant),
-      sessionPath
+      sessionPath,
+      this.buildRuntimePolicy(profile)
     )
     return ok(this.buildSnapshot(true))
   }

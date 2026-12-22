@@ -55,6 +55,33 @@ export interface UiCopy {
   autoLockLabel: string
   autoLockDisabled: string
   autoLockMinutesOption: (minutes: number) => string
+  defaultNetworkHeading: string
+  profileNetworkLabel: string
+  routeInherit: string
+  routeSystem: string
+  routeDirect: string
+  routeProxy: string
+  proxyProtocolLabel: string
+  proxyHostLabel: string
+  proxyPortLabel: string
+  proxyUsernameLabel: string
+  proxyPasswordLabel: string
+  optionalPlaceholder: string
+  webrtcProtectionNote: string
+  testConnectionButton: string
+  testingConnection: string
+  proxyReachable: (latencyMs: number) => string
+  proxyUnreachable: string
+  invalidProxyHost: string
+  invalidProxyPort: string
+  saveRouteButton: string
+  routeSavedSuccess: string
+  localeOverrideLabel: string
+  timezoneOverrideLabel: string
+  manualRegionHint: string
+  routeChipDirect: string
+  routeChipSystem: string
+  routeChipProxy: string
   changePasswordHeading: string
   currentPasswordLabel: string
   changePasswordButton: string
@@ -166,6 +193,33 @@ export const COPY: Record<Locale, UiCopy> = {
     autoLockLabel: 'مدت بی‌کاری تا قفل خودکار',
     autoLockDisabled: 'غیرفعال',
     autoLockMinutesOption: (minutes) => `${minutes} دقیقه`,
+    defaultNetworkHeading: 'مسیر شبکه پیش‌فرض (Network Route)',
+    profileNetworkLabel: 'مسیر شبکه این اکانت',
+    routeInherit: 'ارث‌بری از پیش‌فرض کلی',
+    routeSystem: 'تنظیمات سیستم (System)',
+    routeDirect: 'مستقیم (Direct)',
+    routeProxy: 'پروکسی اختصاصی (HTTP / SOCKS5)',
+    proxyProtocolLabel: 'پروتکل',
+    proxyHostLabel: 'آدرس سرور',
+    proxyPortLabel: 'پورت',
+    proxyUsernameLabel: 'نام کاربری',
+    proxyPasswordLabel: 'رمز عبور',
+    optionalPlaceholder: 'اختیاری',
+    webrtcProtectionNote: 'محافظت WebRTC و حالت fail-closed فعال است',
+    testConnectionButton: 'تست اتصال',
+    testingConnection: 'در حال بررسی...',
+    proxyReachable: (latencyMs) => `در دسترس (${latencyMs}ms)`,
+    proxyUnreachable: 'پروکسی در دسترس نیست (ترافیک مستقیم ارسال نمی‌شود).',
+    invalidProxyHost: 'فقط hostname یا IP معتبر بدون پروتکل وارد کنید.',
+    invalidProxyPort: 'پورت باید عددی بین ۱ تا ۶۵۵۳۵ باشد.',
+    saveRouteButton: 'ذخیره مسیر شبکه',
+    routeSavedSuccess: 'مسیر شبکه پیش‌فرض ذخیره شد.',
+    localeOverrideLabel: 'زبان اختیاری (Accept-Language)',
+    timezoneOverrideLabel: 'منطقه زمانی اختیاری (IANA)',
+    manualRegionHint: 'اختیاری؛ فقط در صورت نیاز برای هماهنگی دستی با کشور پروکسی.',
+    routeChipDirect: 'Direct',
+    routeChipSystem: 'System',
+    routeChipProxy: 'Proxy',
     changePasswordHeading: 'تغییر Master Password',
     currentPasswordLabel: 'Master Password فعلی',
     changePasswordButton: 'به‌روزرسانی رمز عبور',
@@ -288,6 +342,33 @@ export const COPY: Record<Locale, UiCopy> = {
     autoLockLabel: 'Lock automatically after inactivity',
     autoLockDisabled: 'Disabled',
     autoLockMinutesOption: (minutes) => `${minutes} min`,
+    defaultNetworkHeading: 'Default Network Route',
+    profileNetworkLabel: 'Account Network Route',
+    routeInherit: 'Inherit global default',
+    routeSystem: 'System',
+    routeDirect: 'Direct',
+    routeProxy: 'Proxy (HTTP / SOCKS5)',
+    proxyProtocolLabel: 'Protocol',
+    proxyHostLabel: 'Host',
+    proxyPortLabel: 'Port',
+    proxyUsernameLabel: 'Username',
+    proxyPasswordLabel: 'Password',
+    optionalPlaceholder: 'Optional',
+    webrtcProtectionNote: 'WebRTC IP-leak protection & fail-closed enabled',
+    testConnectionButton: 'Test connection',
+    testingConnection: 'Testing...',
+    proxyReachable: (latencyMs) => `Reachable (${latencyMs}ms)`,
+    proxyUnreachable: 'Proxy unreachable (fail-closed: no direct fallback).',
+    invalidProxyHost: 'Enter a valid hostname or IP without protocol.',
+    invalidProxyPort: 'Port must be an integer between 1 and 65535.',
+    saveRouteButton: 'Save Network Route',
+    routeSavedSuccess: 'Default Network Route saved.',
+    localeOverrideLabel: 'Optional locale override (Accept-Language)',
+    timezoneOverrideLabel: 'Optional timezone override (IANA)',
+    manualRegionHint: 'Optional; only set manually to align with your proxy region.',
+    routeChipDirect: 'Direct',
+    routeChipSystem: 'System',
+    routeChipProxy: 'Proxy',
     changePasswordHeading: 'Change Master Password',
     currentPasswordLabel: 'Current Master Password',
     changePasswordButton: 'Update Password',

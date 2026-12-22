@@ -24,7 +24,11 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
   const unlockedState = (): AppStateSnapshot => ({
     status: 'unlocked',
     locale: state.locale,
-    settings: { locale: state.locale, idleLockMinutes: 15 },
+    settings: {
+      locale: state.locale,
+      idleLockMinutes: state.settings?.idleLockMinutes ?? 15,
+      defaultNetworkRoute: state.settings?.defaultNetworkRoute ?? { mode: 'system' }
+    },
     profiles: state.profiles ?? [],
     activeProfileId: state.activeProfileId ?? null
   })
@@ -95,7 +99,13 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
         ...state,
         locale,
         ...(state.status === 'unlocked'
-          ? { settings: { locale, idleLockMinutes: state.settings?.idleLockMinutes ?? 15 } }
+          ? {
+              settings: {
+                locale,
+                idleLockMinutes: state.settings?.idleLockMinutes ?? 15,
+                defaultNetworkRoute: state.settings?.defaultNetworkRoute ?? { mode: 'system' }
+              }
+            }
           : {})
       }
       return { ok: true as const, data: state }
@@ -108,13 +118,21 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
           ? {
               settings: {
                 locale: patch.locale ?? state.settings?.locale ?? state.locale,
-                idleLockMinutes: patch.idleLockMinutes ?? state.settings?.idleLockMinutes ?? 15
+                idleLockMinutes: patch.idleLockMinutes ?? state.settings?.idleLockMinutes ?? 15,
+                defaultNetworkRoute:
+                  patch.defaultNetworkRoute ??
+                  state.settings?.defaultNetworkRoute ??
+                  { mode: 'system' }
               }
             }
           : {})
       }
       return { ok: true as const, data: state }
     }),
+    testNetworkRoute: vi.fn(async () => ({
+      ok: true as const,
+      data: { reachable: true, latencyMs: 10 }
+    })),
     createProfile: vi.fn(async (input: CreateProfileInput) => {
       const profile: AccountProfile = {
         id: `p-${++profileSeq}`,
@@ -253,7 +271,7 @@ describe('App shell flows', () => {
     const bridge = createMockBridge({
       status: 'unlocked',
       locale: 'en',
-      settings: { locale: 'en', idleLockMinutes: 15 },
+      settings: { locale: 'en', idleLockMinutes: 15, defaultNetworkRoute: { mode: 'system' } },
       profiles: [],
       activeProfileId: null
     })
@@ -295,7 +313,7 @@ describe('App shell flows', () => {
     window.socialize = createMockBridge({
       status: 'unlocked',
       locale: 'en',
-      settings: { locale: 'en', idleLockMinutes: 15 },
+      settings: { locale: 'en', idleLockMinutes: 15, defaultNetworkRoute: { mode: 'system' } },
       profiles: [],
       activeProfileId: null
     })

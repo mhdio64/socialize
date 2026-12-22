@@ -11,6 +11,7 @@ import {
   setLocalePayloadSchema,
   setProfileSuspendedPayloadSchema,
   setupVaultPayloadSchema,
+  testNetworkRoutePayloadSchema,
   unlockVaultPayloadSchema,
   updateProfilePayloadSchema,
   updateSettingsPayloadSchema,
@@ -109,6 +110,13 @@ export async function dispatchIpcRequest(
           return validationError(parsed.error.issues[0]?.message ?? 'Invalid settings payload')
         }
         return await service.updateSettings(parsed.data)
+      }
+      case IPC_CHANNELS.TEST_NETWORK_ROUTE: {
+        const parsed = testNetworkRoutePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid network route')
+        }
+        return await service.testNetworkRoute(parsed.data.route)
       }
       case IPC_CHANNELS.CREATE_PROFILE: {
         const parsed = createProfilePayloadSchema.safeParse(rawPayload)

@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   WIPE_VAULT: 'socialize:wipe-vault',
   SET_LOCALE: 'socialize:set-locale',
   UPDATE_SETTINGS: 'socialize:update-settings',
+  TEST_NETWORK_ROUTE: 'socialize:test-network-route',
   CREATE_PROFILE: 'socialize:create-profile',
   UPDATE_PROFILE: 'socialize:update-profile',
   REORDER_PROFILES: 'socialize:reorder-profiles',
@@ -18,6 +19,10 @@ export const IPC_CHANNELS = {
   SET_PROFILE_SUSPENDED: 'socialize:set-profile-suspended',
   DELETE_PROFILE: 'socialize:delete-profile',
   SET_VIEW_BOUNDS: 'socialize:set-view-bounds'
+} as const
+
+export const IPC_EVENTS = {
+  STATE_CHANGED: 'socialize:state-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -39,6 +44,49 @@ export const platformIdSchema = z.enum([
 ])
 
 export const telegramVariantSchema = z.enum(['webk', 'weba'])
+
+export const proxyHostSchema = z
+  .string()
+  .trim()
+  .min(1, 'Proxy host is required')
+  .max(255, 'Proxy host is too long')
+  .refine((value) => !/[\s/@?#]/.test(value), 'Enter only a hostname or IP address without protocol')
+
+export const networkRouteSchema = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('direct') }).strict(),
+  z.object({ mode: z.literal('system') }).strict(),
+  z
+    .object({
+      mode: z.literal('proxy'),
+      protocol: z.enum(['http', 'socks5']),
+      host: proxyHostSchema,
+      port: z.number().int().min(1, 'Port must be 1–65535').max(65535, 'Port must be 1–65535'),
+      username: z.string().max(255).optional(),
+      password: z.string().max(255).optional()
+    })
+    .strict()
+])
+
+export const localeOverrideSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(35)
+  .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'Invalid locale tag (e.g. en-US)')
+
+export const timezoneOverrideSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((tz) => {
+    try {
+      Intl.DateTimeFormat('en-US', { timeZone: tz })
+      return true
+    } catch {
+      return false
+    }
+  }, 'Invalid IANA timezone (e.g. Europe/Berlin)')
 
 export const profileIdSchema = z.string().min(1).max(128)
 
@@ -94,10 +142,6 @@ export const wipeVaultPayloadSchema = z
   })
   .strict()
 
-export const IPC_EVENTS = {
-  STATE_CHANGED: 'socialize:state-changed'
-} as const
-
 export const setLocalePayloadSchema = z
   .object({
     locale: localeSchema
@@ -107,7 +151,14 @@ export const setLocalePayloadSchema = z
 export const updateSettingsPayloadSchema = z
   .object({
     locale: localeSchema.optional(),
-    idleLockMinutes: z.number().int().min(0).max(240).optional()
+    idleLockMinutes: z.number().int().min(0).max(240).optional(),
+    defaultNetworkRoute: networkRouteSchema.optional()
+  })
+  .strict()
+
+export const testNetworkRoutePayloadSchema = z
+  .object({
+    route: networkRouteSchema
   })
   .strict()
 
@@ -115,7 +166,10 @@ export const createProfilePayloadSchema = z
   .object({
     platform: platformIdSchema,
     label: profileLabelSchema,
-    telegramVariant: telegramVariantSchema.optional()
+    telegramVariant: telegramVariantSchema.optional(),
+    networkRoute: networkRouteSchema.optional(),
+    localeOverride: localeOverrideSchema.optional(),
+    timezoneOverride: timezoneOverrideSchema.optional()
   })
   .strict()
 
@@ -123,7 +177,10 @@ export const updateProfilePayloadSchema = z
   .object({
     id: profileIdSchema,
     label: profileLabelSchema.optional(),
-    telegramVariant: telegramVariantSchema.optional()
+    telegramVariant: telegramVariantSchema.optional(),
+    networkRoute: networkRouteSchema.nullable().optional(),
+    localeOverride: localeOverrideSchema.nullable().optional(),
+    timezoneOverride: timezoneOverrideSchema.nullable().optional()
   })
   .strict()
 

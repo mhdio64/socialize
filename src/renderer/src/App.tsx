@@ -33,6 +33,8 @@ import {
   type AppErrorCode,
   type AppStateSnapshot,
   type Locale,
+  type NetworkRoute,
+  type NetworkTestResult,
   type PlatformId,
   SUPPORTED_PLATFORMS,
   type TelegramClientVariant
@@ -359,6 +361,22 @@ export default function App() {
     }
   }
 
+  const handleUpdateDefaultRoute = async (
+    defaultNetworkRoute: NetworkRoute
+  ): Promise<AppErrorCode | null> => {
+    const res = await window.socialize.updateSettings({ defaultNetworkRoute })
+    if (res.ok) {
+      setSnapshot(res.data)
+      return null
+    }
+    return res.error.code
+  }
+
+  const handleTestRoute = async (route: NetworkRoute): Promise<NetworkTestResult | null> => {
+    const res = await window.socialize.testNetworkRoute(route)
+    return res.ok ? res.data : null
+  }
+
   const handleWipeVault = async () => {
     const res = await window.socialize.wipeVault('WIPE')
     if (res.ok) {
@@ -376,8 +394,18 @@ export default function App() {
     platform: PlatformId
     label: string
     telegramVariant?: TelegramClientVariant
+    networkRoute?: NetworkRoute | null
+    localeOverride?: string | null
+    timezoneOverride?: string | null
   }): Promise<AppErrorCode | null> => {
-    const res = await window.socialize.createProfile(payload)
+    const res = await window.socialize.createProfile({
+      platform: payload.platform,
+      label: payload.label,
+      ...(payload.telegramVariant ? { telegramVariant: payload.telegramVariant } : {}),
+      ...(payload.networkRoute ? { networkRoute: payload.networkRoute } : {}),
+      ...(payload.localeOverride ? { localeOverride: payload.localeOverride } : {}),
+      ...(payload.timezoneOverride ? { timezoneOverride: payload.timezoneOverride } : {})
+    })
     if (res.ok) {
       setSnapshot(res.data)
       return null
@@ -389,6 +417,9 @@ export default function App() {
     platform: PlatformId
     label: string
     telegramVariant?: TelegramClientVariant
+    networkRoute?: NetworkRoute | null
+    localeOverride?: string | null
+    timezoneOverride?: string | null
   }): Promise<AppErrorCode | null> => {
     if (!editingProfile) return null
     const res = await window.socialize.updateProfile({
@@ -396,7 +427,10 @@ export default function App() {
       label: payload.label,
       ...(editingProfile.platform === 'telegram'
         ? { telegramVariant: payload.telegramVariant }
-        : {})
+        : {}),
+      networkRoute: payload.networkRoute ?? null,
+      localeOverride: payload.localeOverride ?? null,
+      timezoneOverride: payload.timezoneOverride ?? null
     })
     if (res.ok) {
       setSnapshot(res.data)
@@ -553,6 +587,19 @@ export default function App() {
                                   </span>
                                   {profile.platform === 'telegram' && (
                                     <span>· {(profile.telegramVariant ?? 'webk').toUpperCase()}</span>
+                                  )}
+                                  {profile.networkRoute && (
+                                    <Chip
+                                      variant="caption"
+                                      color={profile.networkRoute.mode === 'proxy' ? 'blue' : 'soft'}
+                                      className="py-0 px-1"
+                                    >
+                                      {profile.networkRoute.mode === 'proxy'
+                                        ? t.routeChipProxy
+                                        : profile.networkRoute.mode === 'direct'
+                                          ? t.routeChipDirect
+                                          : t.routeChipSystem}
+                                    </Chip>
                                   )}
                                   {profile.suspended && (
                                     <Chip variant="caption" color="yellow" className="py-0 px-1">
@@ -742,6 +789,7 @@ export default function App() {
               locale={locale}
               t={t}
               onSubmit={handleCreateProfile}
+              onTestRoute={handleTestRoute}
             />
 
             <ProfileFormModal
@@ -754,6 +802,7 @@ export default function App() {
               locale={locale}
               t={t}
               onSubmit={handleUpdateProfile}
+              onTestRoute={handleTestRoute}
             />
 
             <DeleteProfileDialog
@@ -767,8 +816,11 @@ export default function App() {
               isOpen={settingsOpen}
               onOpenChange={setSettingsOpen}
               idleLockMinutes={snapshot.settings?.idleLockMinutes ?? 15}
+              defaultNetworkRoute={snapshot.settings?.defaultNetworkRoute ?? { mode: 'system' }}
               t={t}
               onUpdateIdleLock={handleUpdateIdleLock}
+              onUpdateDefaultRoute={handleUpdateDefaultRoute}
+              onTestRoute={handleTestRoute}
               onChangePassword={handleChangePassword}
               onOpenWipe={() => setWipeOpen(true)}
             />

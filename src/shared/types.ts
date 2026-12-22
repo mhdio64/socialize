@@ -12,6 +12,26 @@ export type PlatformId =
 
 export type TelegramClientVariant = 'webk' | 'weba'
 
+export type ProxyProtocol = 'http' | 'socks5'
+
+export type NetworkRoute =
+  | { mode: 'direct' }
+  | { mode: 'system' }
+  | {
+      mode: 'proxy'
+      protocol: ProxyProtocol
+      host: string
+      port: number
+      username?: string
+      password?: string
+    }
+
+export interface NetworkTestResult {
+  reachable: boolean
+  latencyMs?: number
+  error?: string
+}
+
 export type VaultStatus =
   | 'uninitialized'
   | 'awaiting_recovery_confirmation'
@@ -21,6 +41,7 @@ export type VaultStatus =
 export interface VaultSettings {
   locale: Locale
   idleLockMinutes: number
+  defaultNetworkRoute: NetworkRoute
 }
 
 export interface UiPrefs {
@@ -33,6 +54,9 @@ export interface AccountProfile {
   label: string
   partitionId: string
   telegramVariant?: TelegramClientVariant
+  networkRoute?: NetworkRoute
+  localeOverride?: string
+  timezoneOverride?: string
   order: number
   suspended: boolean
   createdAt: number
@@ -87,12 +111,18 @@ export interface CreateProfileInput {
   platform: PlatformId
   label: string
   telegramVariant?: TelegramClientVariant
+  networkRoute?: NetworkRoute
+  localeOverride?: string
+  timezoneOverride?: string
 }
 
 export interface UpdateProfileInput {
   id: string
   label?: string
   telegramVariant?: TelegramClientVariant
+  networkRoute?: NetworkRoute | null
+  localeOverride?: string | null
+  timezoneOverride?: string | null
 }
 
 export interface SocializeBridge {
@@ -112,6 +142,7 @@ export interface SocializeBridge {
   wipeVault: (confirmation: 'WIPE') => Promise<SocializeResult<AppStateSnapshot>>
   setLocale: (locale: Locale) => Promise<SocializeResult<AppStateSnapshot>>
   updateSettings: (settings: Partial<VaultSettings>) => Promise<SocializeResult<AppStateSnapshot>>
+  testNetworkRoute: (route: NetworkRoute) => Promise<SocializeResult<NetworkTestResult>>
   createProfile: (input: CreateProfileInput) => Promise<SocializeResult<AppStateSnapshot>>
   updateProfile: (input: UpdateProfileInput) => Promise<SocializeResult<AppStateSnapshot>>
   reorderProfiles: (orderedIds: string[]) => Promise<SocializeResult<AppStateSnapshot>>

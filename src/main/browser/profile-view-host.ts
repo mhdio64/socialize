@@ -1,9 +1,27 @@
 import { WebContentsView, session, type BrowserWindow, type Session } from 'electron'
-import type { AccountProfile, ViewBounds } from '@shared/types'
+import type { AccountProfile, NetworkRoute, ViewBounds } from '@shared/types'
+import {
+  buildAcceptLanguageHeader,
+  buildElectronProxyConfig,
+  getWebRtcPolicyForRoute,
+  isMatchingProxyAuth
+} from '../network/network-route'
 import { sanitizeUserAgent } from './user-agent'
 
+export interface ProfileRuntimePolicy {
+  route: NetworkRoute
+  localeOverride?: string
+  timezoneOverride?: string
+}
+
 export interface ProfileViewHostAdapter {
-  showProfile: (profile: AccountProfile, url: string, sessionPath?: string) => void
+  showProfile: (
+    profile: AccountProfile,
+    url: string,
+    sessionPath?: string,
+    runtime?: ProfileRuntimePolicy
+  ) => Promise<void> | void
+  updateProfileRuntime?: (profileId: string, runtime: ProfileRuntimePolicy) => Promise<void> | void
   reloadProfileUrl: (profile: AccountProfile, url: string) => void
   hideAll: () => void
   suspendProfile: (profileId: string) => Promise<void> | void
@@ -18,6 +36,7 @@ interface MountedViewEntry {
   partitionId: string
   currentUrl: string
   usesCustomPath: boolean
+  runtime: ProfileRuntimePolicy
 }
 
 const DEFAULT_BOUNDS: ViewBounds = {
@@ -54,7 +73,39 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     this.onManualLockShortcut = options.onManualLockShortcut
   }
 
-  private getOrCreateEntry(profile: AccountProfile, url: string, sessionPath?: string): MountedViewEntry {
+  private async applyRuntimeToEntry(
+    entry: MountedViewEntry,
+    runtime: ProfileRuntimePolicy
+  ): Promise<void> {
+    entry.runtime = runtime
+    const proxyConfig = buildElectronProxyConfig(runtime.route)
+    await entry.profileSession.setProxy(proxyConfig)
+
+    if (!entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(runtime.route))
+    }
+
+    const acceptLanguage = buildAcceptLanguageHeader(runtime.localeOverride)
+    entry.profileSession.webRequest.onBeforeSendHeaders(
+      acceptLanguage
+        ? (details, callback) => {
+            callback({
+              requestHeaders: {
+                ...details.requestHeaders,
+                'Accept-Language': acceptLanguage
+              }
+            })
+          }
+        : null
+    )
+  }
+
+  private async getOrCreateEntry(
+    profile: AccountProfile,
+    url: string,
+    sessionPath?: string,
+    runtime: ProfileRuntimePolicy = { route: { mode: 'system' } }
+  ): Promise<MountedViewEntry> {
     const existing = this.views.get(profile.id)
     if (existing) return existing
 
@@ -81,6 +132,30 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
 
     view.webContents.setUserAgent(cleanUa)
 
+    const entry: MountedViewEntry = {
+      view,
+      profileSession,
+      partitionId: profile.partitionId,
+      currentUrl: url,
+      usesCustomPath,
+      runtime
+    }
+
+    // Apply proxy & WebRTC policy BEFORE issuing the first navigation request
+    // so proxied Account Profiles never leak traffic over Direct.
+    await this.applyRuntimeToEntry(entry, runtime)
+
+    view.webContents.on('login', (event, _request, authInfo, callback) => {
+      if (
+        authInfo.isProxy &&
+        entry.runtime.route.mode === 'proxy' &&
+        isMatchingProxyAuth(entry.runtime.route, authInfo.host, authInfo.port)
+      ) {
+        event.preventDefault()
+        callback(entry.runtime.route.username ?? '', entry.runtime.route.password ?? '')
+      }
+    })
+
     view.webContents.on('before-input-event', (event, input) => {
       if (isManualLockShortcut(input)) {
         event.preventDefault()
@@ -96,14 +171,6 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     })
 
     void view.webContents.loadURL(url)
-
-    const entry: MountedViewEntry = {
-      view,
-      profileSession,
-      partitionId: profile.partitionId,
-      currentUrl: url,
-      usesCustomPath
-    }
     this.views.set(profile.id, entry)
     return entry
   }
@@ -131,10 +198,21 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     win.contentView.addChildView(active.view)
   }
 
-  showProfile(profile: AccountProfile, url: string, sessionPath?: string): void {
-    this.getOrCreateEntry(profile, url, sessionPath)
+  async showProfile(
+    profile: AccountProfile,
+    url: string,
+    sessionPath?: string,
+    runtime?: ProfileRuntimePolicy
+  ): Promise<void> {
+    await this.getOrCreateEntry(profile, url, sessionPath, runtime)
     this.activeProfileId = profile.id
     this.syncAttachedView()
+  }
+
+  async updateProfileRuntime(profileId: string, runtime: ProfileRuntimePolicy): Promise<void> {
+    const entry = this.views.get(profileId)
+    if (!entry) return
+    await this.applyRuntimeToEntry(entry, runtime)
   }
 
   reloadProfileUrl(profile: AccountProfile, url: string): void {

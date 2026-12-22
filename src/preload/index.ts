@@ -4,6 +4,8 @@ import type {
   AppStateSnapshot,
   CreateProfileInput,
   Locale,
+  NetworkRoute,
+  NetworkTestResult,
   SetupVaultResult,
   SocializeBridge,
   SocializeResult,
@@ -50,6 +52,10 @@ const bridge: SocializeBridge = {
   updateSettings: (settings: Partial<VaultSettings>) =>
     ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, settings) as Promise<
       SocializeResult<AppStateSnapshot>
+    >,
+  testNetworkRoute: (route: NetworkRoute) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TEST_NETWORK_ROUTE, { route }) as Promise<
+      SocializeResult<NetworkTestResult>
     >,
   createProfile: (input: CreateProfileInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.CREATE_PROFILE, input) as Promise<
