@@ -106,16 +106,22 @@ function createMainWindow(): BrowserWindow {
   return win
 }
 
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createMainWindow()
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock()
 
 if (!gotSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    showMainWindow()
   })
 
   app.whenReady().then(async () => {
@@ -157,11 +163,7 @@ if (!gotSingleInstanceLock) {
         if (!Notification.isSupported()) return
         const n = new Notification({ title: payload.title, body: payload.body })
         n.on('click', () => {
-          if (mainWindow) {
-            if (mainWindow.isMinimized()) mainWindow.restore()
-            mainWindow.show()
-            mainWindow.focus()
-          }
+          showMainWindow()
         })
         n.show()
       },
@@ -253,10 +255,7 @@ if (!gotSingleInstanceLock) {
     try {
       tray = createSystemTray({
         onShow: () => {
-          if (!mainWindow) mainWindow = createMainWindow()
-          if (mainWindow.isMinimized()) mainWindow.restore()
-          mainWindow.show()
-          mainWindow.focus()
+          showMainWindow()
         },
         onLock: () => {
           void autoLock?.trigger('manual')
