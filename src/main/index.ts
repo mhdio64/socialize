@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { app, BrowserWindow } from 'electron'
 import { FileVaultStorage } from './storage/file-vault-storage'
+import { ElectronProfileViewHost } from './browser/profile-view-host'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
@@ -62,8 +63,10 @@ if (!gotSingleInstanceLock) {
 
   app.whenReady().then(() => {
     const vaultDir = join(app.getPath('userData'), 'vault')
+    const viewHost = new ElectronProfileViewHost(() => mainWindow, app.getName())
     vaultService = new VaultService({
-      storage: new FileVaultStorage(vaultDir)
+      storage: new FileVaultStorage(vaultDir),
+      viewHost
     })
 
     registerIpcHandlers(vaultService)

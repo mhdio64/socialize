@@ -1,10 +1,20 @@
 import {
   IPC_CHANNELS,
   type IpcChannel,
+  changePasswordPayloadSchema,
+  createProfilePayloadSchema,
+  deleteProfilePayloadSchema,
   emptyPayloadSchema,
+  reorderProfilesPayloadSchema,
+  resetWithRecoveryPayloadSchema,
+  selectProfilePayloadSchema,
   setLocalePayloadSchema,
+  setProfileSuspendedPayloadSchema,
   setupVaultPayloadSchema,
-  unlockVaultPayloadSchema
+  unlockVaultPayloadSchema,
+  updateProfilePayloadSchema,
+  viewBoundsPayloadSchema,
+  wipeVaultPayloadSchema
 } from '@shared/ipc'
 import type { SocializeResult } from '@shared/types'
 import type { VaultService } from '../vault/vault-service'
@@ -58,12 +68,88 @@ export async function dispatchIpcRequest(
         if (!parsed.success) return validationError('Unexpected payload for lock-vault')
         return await service.lockVault()
       }
+      case IPC_CHANNELS.RESET_PASSWORD_WITH_RECOVERY: {
+        const parsed = resetWithRecoveryPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid recovery payload')
+        }
+        return await service.resetPasswordWithRecovery(
+          parsed.data.recoveryKey,
+          parsed.data.newMasterPassword
+        )
+      }
+      case IPC_CHANNELS.CHANGE_MASTER_PASSWORD: {
+        const parsed = changePasswordPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid password change payload')
+        }
+        return await service.changeMasterPassword(
+          parsed.data.currentPassword,
+          parsed.data.newMasterPassword
+        )
+      }
+      case IPC_CHANNELS.WIPE_VAULT: {
+        const parsed = wipeVaultPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Explicit wipe confirmation is required')
+        }
+        return await service.wipeVault(parsed.data.confirmation)
+      }
       case IPC_CHANNELS.SET_LOCALE: {
         const parsed = setLocalePayloadSchema.safeParse(rawPayload)
         if (!parsed.success) {
           return validationError(parsed.error.issues[0]?.message ?? 'Invalid locale payload')
         }
         return await service.setLocale(parsed.data.locale)
+      }
+      case IPC_CHANNELS.CREATE_PROFILE: {
+        const parsed = createProfilePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid profile payload')
+        }
+        return await service.createProfile(parsed.data)
+      }
+      case IPC_CHANNELS.UPDATE_PROFILE: {
+        const parsed = updateProfilePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid profile update payload')
+        }
+        return await service.updateProfile(parsed.data)
+      }
+      case IPC_CHANNELS.REORDER_PROFILES: {
+        const parsed = reorderProfilesPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid reorder payload')
+        }
+        return await service.reorderProfiles(parsed.data.orderedIds)
+      }
+      case IPC_CHANNELS.SELECT_PROFILE: {
+        const parsed = selectProfilePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid profile selection payload')
+        }
+        return await service.selectProfile(parsed.data.id)
+      }
+      case IPC_CHANNELS.SET_PROFILE_SUSPENDED: {
+        const parsed = setProfileSuspendedPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid suspend payload')
+        }
+        return await service.setProfileSuspended(parsed.data.id, parsed.data.suspended)
+      }
+      case IPC_CHANNELS.DELETE_PROFILE: {
+        const parsed = deleteProfilePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid delete payload')
+        }
+        return await service.deleteProfile(parsed.data.id)
+      }
+      case IPC_CHANNELS.SET_VIEW_BOUNDS: {
+        const parsed = viewBoundsPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid view bounds payload')
+        }
+        return service.setViewBounds(parsed.data)
       }
       default:
         return validationError('Unknown IPC channel')

@@ -1,12 +1,19 @@
+import { randomUUID } from 'node:crypto'
 import {
+  type AccountProfile,
   type AppStateSnapshot,
+  type CreateProfileInput,
   type Locale,
   type SetupVaultResult,
   type SocializeResult,
   type UiPrefs,
-  type VaultSettings
+  type UpdateProfileInput,
+  type VaultSettings,
+  type ViewBounds,
+  resolvePlatformUrl
 } from '@shared/types'
 import { MIN_MASTER_PASSWORD_LENGTH } from '@shared/ipc'
+import type { ProfileViewHostAdapter } from '../browser/profile-view-host'
 import {
   AAD_MASTER_SLOT,
   AAD_PAYLOAD,
@@ -36,14 +43,16 @@ export interface VaultStorageAdapter {
 export interface VaultPayload {
   version: 1
   settings: VaultSettings
-  profiles: unknown[]
+  profiles: AccountProfile[]
   sessionArchives: Record<string, string>
 }
 
 export interface VaultServiceOptions {
   storage: VaultStorageAdapter
+  viewHost?: ProfileViewHostAdapter
   clock?: () => number
   kdfParams?: KdfParams
+  idGenerator?: () => string
 }
 
 const DEFAULT_LOCALE: Locale = 'fa'
@@ -78,22 +87,31 @@ function isValidVaultPayload(value: unknown): value is VaultPayload {
   )
 }
 
+function sortProfiles(profiles: AccountProfile[]): AccountProfile[] {
+  return [...profiles].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt)
+}
+
 function ok<T>(data: T): SocializeResult<T> {
   return { ok: true, data }
 }
 
-function err<T>(code: Extract<SocializeResult<T>, { ok: false }>['error']['code'], message: string): SocializeResult<T> {
+function err<T>(
+  code: Extract<SocializeResult<T>, { ok: false }>['error']['code'],
+  message: string
+): SocializeResult<T> {
   return { ok: false, error: { code, message } }
 }
 
 /**
- * Primary main-process application seam for Vault initialization, unlock,
- * locking, and non-sensitive UI locale preferences.
+ * Primary main-process application seam for Vault lifecycle, credentials,
+ * Account Profile CRUD, and embedded view coordination.
  */
 export class VaultService {
   private readonly storage: VaultStorageAdapter
+  private readonly viewHost: ProfileViewHostAdapter | null
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
+  private readonly idGenerator: () => string
 
   private cachedLocale: Locale = DEFAULT_LOCALE
   private localeLoaded = false
@@ -101,12 +119,15 @@ export class VaultService {
   private dek: Buffer | null = null
   private envelope: VaultEnvelope | null = null
   private payload: VaultPayload | null = null
+  private activeProfileId: string | null = null
   private awaitingRecoveryConfirmation = false
 
   constructor(options: VaultServiceOptions) {
     this.storage = options.storage
+    this.viewHost = options.viewHost ?? null
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
+    this.idGenerator = options.idGenerator ?? (() => randomUUID())
   }
 
   private async ensureLocaleLoaded(): Promise<Locale> {
@@ -130,11 +151,56 @@ export class VaultService {
       return {
         status: 'unlocked',
         locale: this.payload.settings.locale,
-        settings: { ...this.payload.settings }
+        settings: { ...this.payload.settings },
+        profiles: sortProfiles(this.payload.profiles).map((p) => ({ ...p })),
+        activeProfileId: this.activeProfileId
       }
     }
-    // Never leak Vault settings or profile metadata while locked.
+    // Never leak Vault settings or Account Profile metadata while locked.
     return { status: 'locked', locale: this.cachedLocale }
+  }
+
+  private async loadValidatedEnvelope(): Promise<SocializeResult<VaultEnvelope>> {
+    const raw = await this.storage.readVault()
+    if (!raw) {
+      return err('VAULT_NOT_INITIALIZED', 'Vault is not initialized')
+    }
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return err('VAULT_CORRUPTED', 'Vault file could not be read')
+    }
+
+    if (!isValidVaultEnvelope(parsed)) {
+      return err('VAULT_CORRUPTED', 'Vault envelope format is invalid')
+    }
+
+    return ok(parsed)
+  }
+
+  private async persistPayload(updatedPayload: VaultPayload, updatedEnvelope?: VaultEnvelope): Promise<void> {
+    if (!this.dek || !this.envelope) {
+      throw new Error('Cannot persist payload while Vault is locked')
+    }
+    const base = updatedEnvelope ?? this.envelope
+    const nextEnvelope: VaultEnvelope = {
+      ...base,
+      updatedAt: this.clock(),
+      payload: encryptAesGcm(
+        Buffer.from(JSON.stringify(updatedPayload), 'utf8'),
+        this.dek,
+        AAD_PAYLOAD
+      )
+    }
+    await this.storage.writeVault(JSON.stringify(nextEnvelope))
+    this.payload = updatedPayload
+    this.envelope = nextEnvelope
+  }
+
+  private requireUnlocked(): boolean {
+    return this.dek !== null && this.envelope !== null && this.payload !== null && !this.awaitingRecoveryConfirmation
   }
 
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
@@ -220,26 +286,13 @@ export class VaultService {
   async unlockVault(masterPassword: string): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
 
-    const raw = await this.storage.readVault()
-    if (!raw) {
-      return err('VAULT_NOT_INITIALIZED', 'Vault is not initialized')
-    }
-
-    let parsedEnvelope: unknown
-    try {
-      parsedEnvelope = JSON.parse(raw)
-    } catch {
-      return err('VAULT_CORRUPTED', 'Vault file could not be read')
-    }
-
-    if (!isValidVaultEnvelope(parsedEnvelope)) {
-      return err('VAULT_CORRUPTED', 'Vault envelope format is invalid')
-    }
+    const envResult = await this.loadValidatedEnvelope()
+    if (!envResult.ok) return envResult
 
     let candidateDek: Buffer | null = null
     try {
-      candidateDek = unwrapDekFromSlot(parsedEnvelope.slots.master, masterPassword, AAD_MASTER_SLOT)
-      const decryptedBytes = decryptAesGcm(parsedEnvelope.payload, candidateDek, AAD_PAYLOAD)
+      candidateDek = unwrapDekFromSlot(envResult.data.slots.master, masterPassword, AAD_MASTER_SLOT)
+      const decryptedBytes = decryptAesGcm(envResult.data.payload, candidateDek, AAD_PAYLOAD)
       const parsedPayload: unknown = JSON.parse(decryptedBytes.toString('utf8'))
       zeroBuffer(decryptedBytes)
 
@@ -250,7 +303,7 @@ export class VaultService {
 
       this.clearMemory()
       this.dek = candidateDek
-      this.envelope = parsedEnvelope
+      this.envelope = envResult.data
       this.payload = parsedPayload
       this.cachedLocale = parsedPayload.settings.locale
       this.awaitingRecoveryConfirmation = false
@@ -263,8 +316,131 @@ export class VaultService {
     }
   }
 
+  async resetPasswordWithRecovery(
+    recoveryKey: string,
+    newMasterPassword: string
+  ): Promise<SocializeResult<SetupVaultResult>> {
+    await this.ensureLocaleLoaded()
+
+    if (newMasterPassword.length < MIN_MASTER_PASSWORD_LENGTH) {
+      return err('VALIDATION_ERROR', `Master Password must be at least ${MIN_MASTER_PASSWORD_LENGTH} characters`)
+    }
+
+    const envResult = await this.loadValidatedEnvelope()
+    if (!envResult.ok) return envResult
+
+    const normalized = normalizeRecoveryKey(recoveryKey)
+    let candidateDek: Buffer | null = null
+    try {
+      candidateDek = unwrapDekFromSlot(envResult.data.slots.recovery, normalized, AAD_RECOVERY_SLOT)
+      const decryptedBytes = decryptAesGcm(envResult.data.payload, candidateDek, AAD_PAYLOAD)
+      const parsedPayload: unknown = JSON.parse(decryptedBytes.toString('utf8'))
+      zeroBuffer(decryptedBytes)
+
+      if (!isValidVaultPayload(parsedPayload)) {
+        zeroBuffer(candidateDek)
+        return err('VAULT_CORRUPTED', 'Vault payload format is invalid')
+      }
+
+      // Rotate both slots so the old Master Password and old Recovery Key are permanently invalidated.
+      const nextRecoveryKey = generateRecoveryKey()
+      const nextNormalizedRecovery = normalizeRecoveryKey(nextRecoveryKey)
+      const nextMasterSlot = wrapDekInSlot(candidateDek, newMasterPassword, AAD_MASTER_SLOT, this.kdfParams)
+      const nextRecoverySlot = wrapDekInSlot(
+        candidateDek,
+        nextNormalizedRecovery,
+        AAD_RECOVERY_SLOT,
+        this.kdfParams
+      )
+
+      const updatedEnvelope: VaultEnvelope = {
+        ...envResult.data,
+        updatedAt: this.clock(),
+        slots: {
+          master: nextMasterSlot,
+          recovery: nextRecoverySlot
+        }
+      }
+
+      await this.storage.writeVault(JSON.stringify(updatedEnvelope))
+
+      this.clearMemory()
+      this.dek = candidateDek
+      this.envelope = updatedEnvelope
+      this.payload = parsedPayload
+      this.cachedLocale = parsedPayload.settings.locale
+      this.awaitingRecoveryConfirmation = true
+
+      await this.storage.writeUiPrefs({ locale: this.cachedLocale })
+      return ok({
+        recoveryKey: nextRecoveryKey,
+        state: this.buildSnapshot(true)
+      })
+    } catch {
+      zeroBuffer(candidateDek)
+      return err('INVALID_RECOVERY_KEY', 'Invalid Recovery Key')
+    }
+  }
+
+  async changeMasterPassword(
+    currentPassword: string,
+    newMasterPassword: string
+  ): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+
+    if (!this.requireUnlocked() || !this.dek || !this.envelope || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked to change Master Password')
+    }
+    if (newMasterPassword.length < MIN_MASTER_PASSWORD_LENGTH) {
+      return err('VALIDATION_ERROR', `Master Password must be at least ${MIN_MASTER_PASSWORD_LENGTH} characters`)
+    }
+
+    let verifiedDek: Buffer | null = null
+    try {
+      verifiedDek = unwrapDekFromSlot(this.envelope.slots.master, currentPassword, AAD_MASTER_SLOT)
+    } catch {
+      return err('INVALID_CREDENTIALS', 'Current Master Password is incorrect')
+    }
+
+    try {
+      const nextMasterSlot = wrapDekInSlot(verifiedDek, newMasterPassword, AAD_MASTER_SLOT, this.kdfParams)
+      const updatedEnvelope: VaultEnvelope = {
+        ...this.envelope,
+        updatedAt: this.clock(),
+        slots: {
+          master: nextMasterSlot,
+          recovery: this.envelope.slots.recovery
+        }
+      }
+
+      await this.storage.writeVault(JSON.stringify(updatedEnvelope))
+      this.envelope = updatedEnvelope
+      return ok(this.buildSnapshot(true))
+    } finally {
+      zeroBuffer(verifiedDek)
+    }
+  }
+
+  async wipeVault(confirmation: 'WIPE'): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (confirmation !== 'WIPE') {
+      return err('VALIDATION_ERROR', 'Explicit wipe confirmation is required')
+    }
+
+    const profilesToWipe = this.payload ? [...this.payload.profiles] : []
+    this.viewHost?.destroyAll()
+    for (const profile of profilesToWipe) {
+      await this.viewHost?.destroyProfile(profile.id, profile.partitionId, true)
+    }
+
+    await this.storage.deleteVault()
+    this.clearMemory()
+    return ok(this.buildSnapshot(false))
+  }
+
   async lockVault(): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
+    this.viewHost?.destroyAll()
     this.clearMemory()
     const exists = await this.storage.vaultExists()
     return ok(this.buildSnapshot(exists))
@@ -283,26 +459,228 @@ export class VaultService {
           locale
         }
       }
-      const updatedEnvelope: VaultEnvelope = {
-        ...this.envelope,
-        updatedAt: this.clock(),
-        payload: encryptAesGcm(
-          Buffer.from(JSON.stringify(updatedPayload), 'utf8'),
-          this.dek,
-          AAD_PAYLOAD
-        )
-      }
-      await this.storage.writeVault(JSON.stringify(updatedEnvelope))
-      this.payload = updatedPayload
-      this.envelope = updatedEnvelope
+      await this.persistPayload(updatedPayload)
     }
 
     const exists = await this.storage.vaultExists()
     return ok(this.buildSnapshot(exists))
   }
 
+  async createProfile(input: CreateProfileInput): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const now = this.clock()
+    const id = this.idGenerator()
+    const maxOrder = this.payload.profiles.reduce((max, p) => Math.max(max, p.order), -1)
+
+    const profile: AccountProfile = {
+      id,
+      platform: input.platform,
+      label: input.label.trim(),
+      partitionId: `persist:profile_${id}`,
+      ...(input.platform === 'telegram' ? { telegramVariant: input.telegramVariant ?? 'webk' } : {}),
+      order: maxOrder + 1,
+      suspended: false,
+      createdAt: now,
+      updatedAt: now
+    }
+
+    const updatedPayload: VaultPayload = {
+      ...this.payload,
+      profiles: [...this.payload.profiles, profile]
+    }
+    await this.persistPayload(updatedPayload)
+
+    this.activeProfileId = profile.id
+    this.viewHost?.showProfile(profile, resolvePlatformUrl(profile.platform, profile.telegramVariant))
+    return ok(this.buildSnapshot(true))
+  }
+
+  async updateProfile(input: UpdateProfileInput): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const index = this.payload.profiles.findIndex((p) => p.id === input.id)
+    if (index === -1) {
+      return err('PROFILE_NOT_FOUND', 'Account Profile not found')
+    }
+
+    const current = this.payload.profiles[index]
+    const nextTelegramVariant =
+      current.platform === 'telegram'
+        ? (input.telegramVariant ?? current.telegramVariant ?? 'webk')
+        : undefined
+
+    const updated: AccountProfile = {
+      ...current,
+      label: input.label !== undefined ? input.label.trim() : current.label,
+      ...(current.platform === 'telegram' ? { telegramVariant: nextTelegramVariant } : {}),
+      updatedAt: this.clock()
+    }
+
+    const nextProfiles = [...this.payload.profiles]
+    nextProfiles[index] = updated
+    await this.persistPayload({
+      ...this.payload,
+      profiles: nextProfiles
+    })
+
+    if (
+      updated.platform === 'telegram' &&
+      updated.telegramVariant !== current.telegramVariant &&
+      !updated.suspended
+    ) {
+      this.viewHost?.reloadProfileUrl(
+        updated,
+        resolvePlatformUrl(updated.platform, updated.telegramVariant)
+      )
+    }
+
+    return ok(this.buildSnapshot(true))
+  }
+
+  async reorderProfiles(orderedIds: string[]): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const byId = new Map(this.payload.profiles.map((p) => [p.id, p]))
+    const nextProfiles: AccountProfile[] = []
+    const seen = new Set<string>()
+
+    for (const id of orderedIds) {
+      const profile = byId.get(id)
+      if (!profile || seen.has(id)) continue
+      seen.add(id)
+      nextProfiles.push({ ...profile, order: nextProfiles.length })
+    }
+
+    // Preserve any profiles omitted from the payload at the end.
+    for (const profile of sortProfiles(this.payload.profiles)) {
+      if (seen.has(profile.id)) continue
+      nextProfiles.push({ ...profile, order: nextProfiles.length })
+    }
+
+    await this.persistPayload({
+      ...this.payload,
+      profiles: nextProfiles
+    })
+
+    return ok(this.buildSnapshot(true))
+  }
+
+  async selectProfile(id: string | null): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    if (id === null) {
+      this.activeProfileId = null
+      this.viewHost?.hideAll()
+      return ok(this.buildSnapshot(true))
+    }
+
+    const profile = this.payload.profiles.find((p) => p.id === id)
+    if (!profile) {
+      return err('PROFILE_NOT_FOUND', 'Account Profile not found')
+    }
+
+    if (profile.suspended) {
+      this.activeProfileId = null
+      this.viewHost?.hideAll()
+      return ok(this.buildSnapshot(true))
+    }
+
+    this.activeProfileId = profile.id
+    this.viewHost?.showProfile(profile, resolvePlatformUrl(profile.platform, profile.telegramVariant))
+    return ok(this.buildSnapshot(true))
+  }
+
+  async setProfileSuspended(id: string, suspended: boolean): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const index = this.payload.profiles.findIndex((p) => p.id === id)
+    if (index === -1) {
+      return err('PROFILE_NOT_FOUND', 'Account Profile not found')
+    }
+
+    const updated: AccountProfile = {
+      ...this.payload.profiles[index],
+      suspended,
+      updatedAt: this.clock()
+    }
+    const nextProfiles = [...this.payload.profiles]
+    nextProfiles[index] = updated
+    await this.persistPayload({
+      ...this.payload,
+      profiles: nextProfiles
+    })
+
+    if (suspended) {
+      this.viewHost?.suspendProfile(id)
+      if (this.activeProfileId === id) {
+        this.activeProfileId = null
+      }
+    }
+
+    return ok(this.buildSnapshot(true))
+  }
+
+  async deleteProfile(id: string): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.payload) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+
+    const target = this.payload.profiles.find((p) => p.id === id)
+    if (!target) {
+      return err('PROFILE_NOT_FOUND', 'Account Profile not found')
+    }
+
+    await this.viewHost?.destroyProfile(target.id, target.partitionId, true)
+
+    const remaining = this.payload.profiles
+      .filter((p) => p.id !== id)
+      .sort((a, b) => a.order - b.order)
+      .map((p, idx) => ({ ...p, order: idx }))
+
+    const nextArchives = { ...this.payload.sessionArchives }
+    delete nextArchives[id]
+
+    await this.persistPayload({
+      ...this.payload,
+      profiles: remaining,
+      sessionArchives: nextArchives
+    })
+
+    if (this.activeProfileId === id) {
+      this.activeProfileId = null
+    }
+
+    return ok(this.buildSnapshot(true))
+  }
+
+  setViewBounds(bounds: ViewBounds): SocializeResult<null> {
+    if (!this.requireUnlocked()) {
+      this.viewHost?.hideAll()
+      return ok(null)
+    }
+    this.viewHost?.setBounds(bounds)
+    return ok(null)
+  }
+
   isUnlocked(): boolean {
-    return this.dek !== null && this.payload !== null && !this.awaitingRecoveryConfirmation
+    return this.requireUnlocked()
   }
 
   private clearMemory(): void {
@@ -310,6 +688,7 @@ export class VaultService {
     this.dek = null
     this.envelope = null
     this.payload = null
+    this.activeProfileId = null
     this.awaitingRecoveryConfirmation = false
   }
 }

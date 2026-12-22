@@ -19,6 +19,7 @@ export interface UiCopy {
   createVaultButton: string
   creatingVault: string
   recoveryTitle: string
+  recoveryRotatedTitle: string
   recoverySubtitle: string
   recoveryWarning: string
   copyRecoveryKey: string
@@ -32,10 +33,61 @@ export interface UiCopy {
   lockNowButton: string
   showPassword: string
   hidePassword: string
+  forgotPasswordLink: string
+  recoveryUnlockTitle: string
+  recoveryUnlockSubtitle: string
+  recoveryKeyInputLabel: string
+  recoveryKeyInputPlaceholder: string
+  newMasterPasswordLabel: string
+  resetPasswordButton: string
+  backToUnlock: string
+  lostBothSecretsLink: string
+  wipeTitle: string
+  wipeDescription: string
+  wipeInputLabel: string
+  wipeInputPlaceholder: string
+  wipeConfirmButton: string
+  wipeCancelButton: string
+  settingsButton: string
+  settingsTitle: string
+  settingsDescription: string
+  changePasswordHeading: string
+  currentPasswordLabel: string
+  changePasswordButton: string
+  passwordChangedSuccess: string
+  dangerZoneHeading: string
+  dangerZoneDescription: string
+  wipeVaultButton: string
   sidebarTitle: string
   sidebarAccountsHeading: string
   sidebarNoAccounts: string
   sidebarSettingsHeading: string
+  addAccountButton: string
+  addAccountTitle: string
+  addAccountDescription: string
+  editAccountTitle: string
+  platformLabel: string
+  accountLabelInput: string
+  accountLabelPlaceholder: string
+  telegramClientLabel: string
+  telegramWebK: string
+  telegramWebA: string
+  saveButton: string
+  cancelButton: string
+  createAccountButton: string
+  editProfileAria: string
+  suspendProfileAria: string
+  resumeProfileAria: string
+  moveUpAria: string
+  moveDownAria: string
+  deleteProfileAria: string
+  deleteProfileTitle: string
+  deleteProfileDescription: string
+  deleteConfirmButton: string
+  suspendedBadge: string
+  suspendedViewTitle: string
+  suspendedViewSubtitle: string
+  resumeNowButton: string
   statusUnlocked: string
   statusLocalOnly: string
   welcomeTitle: string
@@ -44,6 +96,8 @@ export interface UiCopy {
   nextStepHint: string
   passwordMismatch: string
   passwordTooShort: string
+  labelRequired: string
+  closeLabel: string
   errors: Record<AppErrorCode, string>
 }
 
@@ -68,6 +122,7 @@ export const COPY: Record<Locale, UiCopy> = {
     createVaultButton: 'ایجاد Vault و تولید Recovery Key',
     creatingVault: 'در حال رمزنگاری...',
     recoveryTitle: 'ذخیره Recovery Key',
+    recoveryRotatedTitle: 'ذخیره Recovery Key جدید',
     recoverySubtitle:
       'این کلید فقط یک بار نمایش داده می‌شود. اگر Master Password را فراموش کنید، تنها راه بازیابی Vault همین کلید است.',
     recoveryWarning:
@@ -83,26 +138,85 @@ export const COPY: Record<Locale, UiCopy> = {
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
     hidePassword: 'مخفی کردن رمز',
+    forgotPasswordLink: 'فراموشی رمز عبور؟ بازیابی با Recovery Key',
+    recoveryUnlockTitle: 'بازیابی با Recovery Key',
+    recoveryUnlockSubtitle:
+      'Recovery Key خود را وارد کرده و یک Master Password جدید تعیین کنید. کلید بازیابی قبلی باطل و کلید جدیدی صادر می‌شود.',
+    recoveryKeyInputLabel: 'Recovery Key',
+    recoveryKeyInputPlaceholder: 'XXXX-XXXX-XXXX-...',
+    newMasterPasswordLabel: 'Master Password جدید',
+    resetPasswordButton: 'بازنشانی رمز و صدور کلید جدید',
+    backToUnlock: 'بازگشت به صفحه قفل',
+    lostBothSecretsLink: 'هر دو کلید را گم کرده‌اید؟ پاکسازی Vault',
+    wipeTitle: 'پاکسازی کامل Vault',
+    wipeDescription:
+      'این عمل غیرقابل بازگشت است و تمام Account Profileها، تنظیمات و نشست‌های ذخیره‌شده را حذف می‌کند.',
+    wipeInputLabel: 'برای تایید عبارت WIPE را تایپ کنید',
+    wipeInputPlaceholder: 'WIPE',
+    wipeConfirmButton: 'پاکسازی و شروع مجدد',
+    wipeCancelButton: 'انصراف',
+    settingsButton: 'تنظیمات',
+    settingsTitle: 'تنظیمات امنیت و Vault',
+    settingsDescription: 'تغییر Master Password یا پاکسازی کامل Vault لوکال.',
+    changePasswordHeading: 'تغییر Master Password',
+    currentPasswordLabel: 'Master Password فعلی',
+    changePasswordButton: 'به‌روزرسانی رمز عبور',
+    passwordChangedSuccess: 'Master Password با موفقیت تغییر کرد.',
+    dangerZoneHeading: 'منطقه خطر',
+    dangerZoneDescription: 'حذف کامل Vault و بازگشت به راه‌اندازی اولیه.',
+    wipeVaultButton: 'پاکسازی کامل Vault',
     sidebarTitle: 'Socialize',
     sidebarAccountsHeading: 'Account Profileها',
     sidebarNoAccounts: 'هنوز Account Profileای اضافه نشده است.',
     sidebarSettingsHeading: 'تنظیمات',
+    addAccountButton: 'افزودن اکانت',
+    addAccountTitle: 'افزودن Account Profile جدید',
+    addAccountDescription:
+      'هر Account Profile یک نشست مرورگر کاملاً ایزوله با کوکی‌ها و حافظه جداگانه دارد.',
+    editAccountTitle: 'ویرایش Account Profile',
+    platformLabel: 'پلتفرم',
+    accountLabelInput: 'نام نمایشی اکانت',
+    accountLabelPlaceholder: 'مثلاً شخصی یا کاری',
+    telegramClientLabel: 'نسخه وب تلگرام',
+    telegramWebK: 'WebK (پیش‌فرض)',
+    telegramWebA: 'WebA',
+    saveButton: 'ذخیره تغییرات',
+    cancelButton: 'انصراف',
+    createAccountButton: 'ایجاد و باز کردن',
+    editProfileAria: 'ویرایش اکانت',
+    suspendProfileAria: 'تعلیق اکانت',
+    resumeProfileAria: 'فعال‌سازی مجدد اکانت',
+    moveUpAria: 'انتقال به بالا',
+    moveDownAria: 'انتقال به پایین',
+    deleteProfileAria: 'حذف اکانت',
+    deleteProfileTitle: 'حذف Account Profile',
+    deleteProfileDescription:
+      'این اکانت و تمام کوکی‌ها و حافظه ایزوله آن روی این دستگاه پاک می‌شوند.',
+    deleteConfirmButton: 'حذف اکانت',
+    suspendedBadge: 'معلق',
+    suspendedViewTitle: 'این Account Profile معلق است',
+    suspendedViewSubtitle: 'نشست مرورگر این اکانت از حافظه خارج شده است. برای باز شدن دوباره آن را فعال کنید.',
+    resumeNowButton: 'فعال‌سازی و باز کردن',
     statusUnlocked: 'Vault باز است',
     statusLocalOnly: '۱۰۰٪ لوکال · بدون تله‌متری',
-    welcomeTitle: 'Vault شما آماده و رمزنگاری شده است',
+    welcomeTitle: 'یک Account Profile اضافه کنید یا انتخاب کنید',
     welcomeSubtitle:
-      'در این مرحله شل دسکتاپ امن (BoardUI)، رمزنگاری لوکال و تغییر جهت فارسی/انگلیسی فعال است. در گام بعدی افزودن و جابه‌جایی Account Profileهای ایزوله اضافه می‌شود.',
+      'هر شبکه اجتماعی در نسخه وب رسمی و نشست کاملاً ایزوله خودش باز می‌شود، بدون اسکریپت تزریقی یا جعل تصادفی اثرانگشت.',
     supportedPlatformsHeading: 'پلتفرم‌های پشتیبانی‌شده',
     nextStepHint: 'برای قفل کردن فوری Vault از دکمه «قفل کردن» در نوار کناری استفاده کنید.',
     passwordMismatch: 'تکرار Master Password مطابقت ندارد.',
     passwordTooShort: 'Master Password باید حداقل ۸ کاراکتر باشد.',
+    labelRequired: 'نام نمایشی اکانت الزامی است.',
+    closeLabel: 'بستن',
     errors: {
       VALIDATION_ERROR: 'اطلاعات واردشده معتبر نیست.',
       INVALID_CREDENTIALS: 'Master Password نادرست است.',
+      INVALID_RECOVERY_KEY: 'Recovery Key نادرست است.',
       VAULT_ALREADY_INITIALIZED: 'Vault قبلاً راه‌اندازی شده است.',
       VAULT_NOT_INITIALIZED: 'Vault هنوز راه‌اندازی نشده است.',
       VAULT_LOCKED: 'ابتدا باید قفل Vault باز شود.',
       VAULT_CORRUPTED: 'فایل Vault معتبر نیست یا آسیب دیده است.',
+      PROFILE_NOT_FOUND: 'Account Profile مورد نظر پیدا نشد.',
       INTERNAL_ERROR: 'خطای غیرمنتظره‌ای رخ داد. دوباره تلاش کنید.'
     }
   },
@@ -126,6 +240,7 @@ export const COPY: Record<Locale, UiCopy> = {
     createVaultButton: 'Create Vault & Generate Recovery Key',
     creatingVault: 'Encrypting Vault...',
     recoveryTitle: 'Save your Recovery Key',
+    recoveryRotatedTitle: 'Save your new Recovery Key',
     recoverySubtitle:
       'This key is shown only once. If you forget your Master Password, it is the only way to unlock your Vault.',
     recoveryWarning:
@@ -141,26 +256,85 @@ export const COPY: Record<Locale, UiCopy> = {
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',
     hidePassword: 'Hide password',
+    forgotPasswordLink: 'Forgot Master Password? Use Recovery Key',
+    recoveryUnlockTitle: 'Reset with Recovery Key',
+    recoveryUnlockSubtitle:
+      'Enter your Recovery Key and choose a new Master Password. Your old password and Recovery Key will be invalidated.',
+    recoveryKeyInputLabel: 'Recovery Key',
+    recoveryKeyInputPlaceholder: 'XXXX-XXXX-XXXX-...',
+    newMasterPasswordLabel: 'New Master Password',
+    resetPasswordButton: 'Reset Password & Rotate Key',
+    backToUnlock: 'Back to Unlock',
+    lostBothSecretsLink: 'Lost both secrets? Wipe Vault',
+    wipeTitle: 'Wipe Vault permanently',
+    wipeDescription:
+      'This action is irreversible and removes all Account Profiles, settings, and stored sessions on this device.',
+    wipeInputLabel: 'Type WIPE to confirm',
+    wipeInputPlaceholder: 'WIPE',
+    wipeConfirmButton: 'Wipe & Start Over',
+    wipeCancelButton: 'Cancel',
+    settingsButton: 'Settings',
+    settingsTitle: 'Vault & Security Settings',
+    settingsDescription: 'Change your Master Password or permanently wipe the local Vault.',
+    changePasswordHeading: 'Change Master Password',
+    currentPasswordLabel: 'Current Master Password',
+    changePasswordButton: 'Update Password',
+    passwordChangedSuccess: 'Master Password updated successfully.',
+    dangerZoneHeading: 'Danger zone',
+    dangerZoneDescription: 'Permanently delete the Vault and return to first-run onboarding.',
+    wipeVaultButton: 'Wipe Vault',
     sidebarTitle: 'Socialize',
     sidebarAccountsHeading: 'Account Profiles',
     sidebarNoAccounts: 'No Account Profiles added yet.',
     sidebarSettingsHeading: 'Settings',
+    addAccountButton: 'Add Account',
+    addAccountTitle: 'Add Account Profile',
+    addAccountDescription:
+      'Each Account Profile runs in its own strictly isolated browser session with separate cookies and storage.',
+    editAccountTitle: 'Edit Account Profile',
+    platformLabel: 'Platform',
+    accountLabelInput: 'Display label',
+    accountLabelPlaceholder: 'e.g. Personal or Work',
+    telegramClientLabel: 'Telegram web client',
+    telegramWebK: 'WebK (default)',
+    telegramWebA: 'WebA',
+    saveButton: 'Save changes',
+    cancelButton: 'Cancel',
+    createAccountButton: 'Create & Open',
+    editProfileAria: 'Edit account',
+    suspendProfileAria: 'Suspend account',
+    resumeProfileAria: 'Resume account',
+    moveUpAria: 'Move up',
+    moveDownAria: 'Move down',
+    deleteProfileAria: 'Delete account',
+    deleteProfileTitle: 'Delete Account Profile',
+    deleteProfileDescription:
+      'This removes the Account Profile and wipes its isolated session storage from this device.',
+    deleteConfirmButton: 'Delete Account',
+    suspendedBadge: 'Suspended',
+    suspendedViewTitle: 'This Account Profile is suspended',
+    suspendedViewSubtitle: 'Its browser view has been unloaded from memory. Resume it to continue.',
+    resumeNowButton: 'Resume & Open',
     statusUnlocked: 'Vault unlocked',
     statusLocalOnly: '100% local · Zero telemetry',
-    welcomeTitle: 'Your Vault is initialized and encrypted',
+    welcomeTitle: 'Add or select an Account Profile',
     welcomeSubtitle:
-      'The hardened BoardUI desktop shell, local Vault encryption, and RTL/LTR switching are active. Isolated Account Profile management lands in the next step.',
+      'Each Platform opens its official web app inside an isolated Chromium session with no injected scripts or random fingerprint spoofing.',
     supportedPlatformsHeading: 'Supported Platforms',
     nextStepHint: 'Use "Lock Vault" in the sidebar at any time to clear keys from memory.',
     passwordMismatch: 'Master Passwords do not match.',
     passwordTooShort: 'Master Password must be at least 8 characters.',
+    labelRequired: 'Display label is required.',
+    closeLabel: 'Close',
     errors: {
       VALIDATION_ERROR: 'The submitted input is invalid.',
       INVALID_CREDENTIALS: 'Incorrect Master Password.',
+      INVALID_RECOVERY_KEY: 'Incorrect Recovery Key.',
       VAULT_ALREADY_INITIALIZED: 'Vault is already initialized.',
       VAULT_NOT_INITIALIZED: 'Vault has not been initialized yet.',
       VAULT_LOCKED: 'Vault must be unlocked first.',
       VAULT_CORRUPTED: 'The Vault file is corrupted or invalid.',
+      PROFILE_NOT_FOUND: 'Account Profile not found.',
       INTERNAL_ERROR: 'An unexpected error occurred. Please try again.'
     }
   }

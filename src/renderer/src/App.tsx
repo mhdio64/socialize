@@ -1,12 +1,19 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import {
+  RiAddLine,
+  RiArrowDownSLine,
+  RiArrowUpSLine,
   RiCheckLine,
+  RiDeleteBinLine,
+  RiEditLine,
   RiEyeLine,
   RiEyeOffLine,
   RiFileCopyLine,
-  RiGlobalLine,
   RiKey2Line,
   RiLockLine,
+  RiPauseCircleLine,
+  RiPlayCircleLine,
+  RiSettings3Line,
   RiShieldCheckLine,
   RiShieldKeyholeLine,
   RiTranslate2
@@ -19,14 +26,27 @@ import { StatusDot } from '@/components/base/badges/status-dot'
 import { Divider } from '@/components/base/divider/divider'
 import { Spinner } from '@/components/base/spinner/spinner'
 import { DirectionProvider } from '@/components/foundations/direction/direction'
+import { ScrollFade, useScrollFade } from '@/components/foundations/scroll-fade/scroll-fade'
 import { cx } from '@/utils/cx'
 import {
+  type AccountProfile,
   type AppErrorCode,
   type AppStateSnapshot,
   type Locale,
-  SUPPORTED_PLATFORMS
+  type PlatformId,
+  SUPPORTED_PLATFORMS,
+  type TelegramClientVariant
 } from '@shared/types'
 import { COPY, getPasswordStrength } from './lib/i18n'
+import { PlatformIcon } from './components/socialize/profile-icon'
+import {
+  DeleteProfileDialog,
+  ProfileFormModal,
+  SecuritySettingsModal,
+  WipeVaultDialog
+} from './components/socialize/dialogs'
+
+type LockMode = 'unlock' | 'recovery'
 
 function bcp47For(locale: Locale): string {
   return locale === 'fa' ? 'fa-IR' : 'en-US'
@@ -41,9 +61,12 @@ function applyDocumentDirection(locale: Locale): void {
 export default function App() {
   const [snapshot, setSnapshot] = useState<AppStateSnapshot | null>(null)
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null)
+  const [recoveryIsRotated, setRecoveryIsRotated] = useState(false)
   const [recoveryConfirmed, setRecoveryConfirmed] = useState(false)
   const [copiedRecovery, setCopiedRecovery] = useState(false)
 
+  const [lockMode, setLockMode] = useState<LockMode>('unlock')
+  const [recoveryInput, setRecoveryInput] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -52,8 +75,29 @@ export default function App() {
   const [errorCode, setErrorCode] = useState<AppErrorCode | null>(null)
   const [inlineError, setInlineError] = useState<string | null>(null)
 
+  const [addModalOpen, setAddModalOpen] = useState(false)
+  const [defaultAddPlatform, setDefaultAddPlatform] = useState<PlatformId>('telegram')
+  const [editingProfile, setEditingProfile] = useState<AccountProfile | null>(null)
+  const [deletingProfile, setDeletingProfile] = useState<AccountProfile | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [wipeOpen, setWipeOpen] = useState(false)
+
+  const stageRef = useRef<HTMLDivElement>(null)
+  const sidebarFade = useScrollFade()
+
   const locale: Locale = snapshot?.locale ?? 'fa'
   const t = COPY[locale]
+
+  const profiles = snapshot?.profiles ?? []
+  const activeProfileId = snapshot?.activeProfileId ?? null
+  const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? null
+
+  const anyOverlayOpen =
+    addModalOpen ||
+    Boolean(editingProfile) ||
+    Boolean(deletingProfile) ||
+    settingsOpen ||
+    wipeOpen
 
   useEffect(() => {
     applyDocumentDirection(locale)
@@ -74,9 +118,45 @@ export default function App() {
     }
   }, [])
 
+  const syncViewBounds = useCallback(() => {
+    const isVisible =
+      snapshot?.status === 'unlocked' &&
+      Boolean(activeProfile && !activeProfile.suspended) &&
+      !anyOverlayOpen
+
+    const el = stageRef.current
+    if (!isVisible || !el) {
+      void window.socialize.setViewBounds({ x: 0, y: 0, width: 0, height: 0, visible: false })
+      return
+    }
+
+    const rect = el.getBoundingClientRect()
+    void window.socialize.setViewBounds({
+      x: Math.max(0, Math.round(rect.x)),
+      y: Math.max(0, Math.round(rect.y)),
+      width: Math.max(0, Math.round(rect.width)),
+      height: Math.max(0, Math.round(rect.height)),
+      visible: rect.width > 0 && rect.height > 0
+    })
+  }, [snapshot?.status, activeProfile, anyOverlayOpen])
+
+  useEffect(() => {
+    syncViewBounds()
+    const el = stageRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => syncViewBounds())
+    observer.observe(el)
+    window.addEventListener('resize', syncViewBounds)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', syncViewBounds)
+    }
+  }, [syncViewBounds])
+
   const resetInputs = () => {
     setPassword('')
     setConfirmPassword('')
+    setRecoveryInput('')
     setShowPassword(false)
     setErrorCode(null)
     setInlineError(null)
@@ -108,9 +188,40 @@ export default function App() {
     try {
       const res = await window.socialize.setupVault(password)
       if (res.ok) {
-        setPassword('')
-        setConfirmPassword('')
-        setShowPassword(false)
+        resetInputs()
+        setRecoveryIsRotated(false)
+        setRecoveryKey(res.data.recoveryKey)
+        setRecoveryConfirmed(false)
+        setSnapshot(res.data.state)
+      } else {
+        setErrorCode(res.error.code)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleRecoveryResetSubmit = async (event: FormEvent) => {
+    event.preventDefault()
+    setErrorCode(null)
+    setInlineError(null)
+
+    if (password.length < 8) {
+      setInlineError(t.passwordTooShort)
+      return
+    }
+    if (password !== confirmPassword) {
+      setInlineError(t.passwordMismatch)
+      return
+    }
+
+    setBusy(true)
+    try {
+      const res = await window.socialize.resetPasswordWithRecovery(recoveryInput, password)
+      if (res.ok) {
+        resetInputs()
+        setLockMode('unlock')
+        setRecoveryIsRotated(true)
         setRecoveryKey(res.data.recoveryKey)
         setRecoveryConfirmed(false)
         setSnapshot(res.data.state)
@@ -140,6 +251,7 @@ export default function App() {
       const res = await window.socialize.confirmRecoveryKey()
       if (res.ok) {
         setRecoveryKey(null)
+        setRecoveryIsRotated(false)
         setRecoveryConfirmed(false)
         resetInputs()
         setSnapshot(res.data)
@@ -175,9 +287,98 @@ export default function App() {
   const handleLock = async () => {
     const res = await window.socialize.lockVault()
     if (res.ok) {
+      setAddModalOpen(false)
+      setEditingProfile(null)
+      setDeletingProfile(null)
+      setSettingsOpen(false)
+      setWipeOpen(false)
+      setLockMode('unlock')
       resetInputs()
       setSnapshot(res.data)
     }
+  }
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newMasterPassword: string
+  ): Promise<AppErrorCode | null> => {
+    const res = await window.socialize.changeMasterPassword(currentPassword, newMasterPassword)
+    if (res.ok) {
+      setSnapshot(res.data)
+      return null
+    }
+    return res.error.code
+  }
+
+  const handleWipeVault = async () => {
+    const res = await window.socialize.wipeVault('WIPE')
+    if (res.ok) {
+      setSettingsOpen(false)
+      setWipeOpen(false)
+      setRecoveryKey(null)
+      setRecoveryConfirmed(false)
+      setLockMode('unlock')
+      resetInputs()
+      setSnapshot(res.data)
+    }
+  }
+
+  const handleCreateProfile = async (payload: {
+    platform: PlatformId
+    label: string
+    telegramVariant?: TelegramClientVariant
+  }): Promise<AppErrorCode | null> => {
+    const res = await window.socialize.createProfile(payload)
+    if (res.ok) {
+      setSnapshot(res.data)
+      return null
+    }
+    return res.error.code
+  }
+
+  const handleUpdateProfile = async (payload: {
+    platform: PlatformId
+    label: string
+    telegramVariant?: TelegramClientVariant
+  }): Promise<AppErrorCode | null> => {
+    if (!editingProfile) return null
+    const res = await window.socialize.updateProfile({
+      id: editingProfile.id,
+      label: payload.label,
+      ...(editingProfile.platform === 'telegram'
+        ? { telegramVariant: payload.telegramVariant }
+        : {})
+    })
+    if (res.ok) {
+      setSnapshot(res.data)
+      return null
+    }
+    return res.error.code
+  }
+
+  const handleMoveProfile = async (index: number, direction: -1 | 1) => {
+    const target = index + direction
+    if (target < 0 || target >= profiles.length) return
+    const nextOrder = profiles.map((p) => p.id)
+    const [moved] = nextOrder.splice(index, 1)
+    nextOrder.splice(target, 0, moved)
+    const res = await window.socialize.reorderProfiles(nextOrder)
+    if (res.ok) setSnapshot(res.data)
+  }
+
+  const handleSelectProfile = async (id: string) => {
+    const res = await window.socialize.selectProfile(id)
+    if (res.ok) setSnapshot(res.data)
+  }
+
+  const handleToggleSuspended = async (profile: AccountProfile) => {
+    const res = await window.socialize.setProfileSuspended(profile.id, !profile.suspended)
+    if (res.ok) setSnapshot(res.data)
+  }
+
+  const handleDeleteProfile = async (id: string) => {
+    const res = await window.socialize.deleteProfile(id)
+    if (res.ok) setSnapshot(res.data)
   }
 
   const resolvedError = inlineError ?? (errorCode ? t.errors[errorCode] : null)
@@ -200,14 +401,14 @@ export default function App() {
 
   return (
     <DirectionProvider locale={bcp47For(locale)}>
-      <div className="min-h-screen bg-background-full text-text-primary font-sans">
+      <div className="h-screen overflow-hidden bg-background-full text-text-primary font-sans">
         {!snapshot ? (
-          <div className="flex min-h-screen items-center justify-center">
+          <div className="flex h-full items-center justify-center">
             <Spinner className="text-accent-500" />
           </div>
         ) : snapshot.status === 'unlocked' ? (
-          <div className="flex min-h-screen w-full p-4 gap-4">
-            <aside className="flex w-72 shrink-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-4 shadow-sidebar">
+          <div className="flex h-full w-full p-4 gap-4">
+            <aside className="flex w-76 shrink-0 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-4 shadow-sidebar">
               <div className="flex items-center justify-between gap-2 pb-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-500/10 text-accent-600">
@@ -223,25 +424,172 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  iconOnly
+                  leadingIcon={RiAddLine}
+                  aria-label={t.addAccountButton}
+                  onClick={() => {
+                    setDefaultAddPlatform('telegram')
+                    setAddModalOpen(true)
+                  }}
+                />
               </div>
 
               <Divider className="my-2" />
 
-              <div className="flex-1 py-2">
-                <p className="px-2 pb-2 text-caption-1-semibold text-text-tertiary">
+              <div className="flex items-center justify-between px-2 pb-2 pt-1">
+                <p className="text-caption-1-semibold text-text-tertiary">
                   {t.sidebarAccountsHeading}
                 </p>
-                <div className="rounded-xl border border-dashed border-separator-border bg-background-secondary-default p-3">
-                  <p className="text-body-2-regular text-text-secondary">{t.sidebarNoAccounts}</p>
+                <span className="text-caption-1-medium text-text-tertiary">{profiles.length}</span>
+              </div>
+
+              <div className="relative min-h-0 flex-1">
+                <div
+                  onScroll={sidebarFade.onScroll}
+                  className="flex h-full flex-col gap-1.5 overflow-y-auto pb-2"
+                >
+                  {profiles.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-separator-border bg-background-secondary-default p-3">
+                      <p className="text-body-2-regular text-text-secondary mb-3">
+                        {t.sidebarNoAccounts}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="small"
+                        leadingIcon={RiAddLine}
+                        className="w-full"
+                        onClick={() => {
+                          setDefaultAddPlatform('telegram')
+                          setAddModalOpen(true)
+                        }}
+                      >
+                        {t.addAccountButton}
+                      </Button>
+                    </div>
+                  ) : (
+                    profiles.map((profile, index) => {
+                      const isActive = activeProfileId === profile.id
+                      const platformMeta = SUPPORTED_PLATFORMS.find((p) => p.id === profile.platform)
+                      return (
+                        <div
+                          key={profile.id}
+                          className={cx(
+                            'group flex flex-col gap-1 rounded-xl border p-2 transition-colors',
+                            isActive
+                              ? 'border-accent-300 bg-accent-50'
+                              : 'border-transparent bg-background-secondary-default hover:bg-background-secondary-hover'
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => handleSelectProfile(profile.id)}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 text-start outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-lg cursor-pointer"
+                            >
+                              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary">
+                                <PlatformIcon platform={profile.platform} />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-body-2-medium text-text-primary">
+                                  {profile.label}
+                                </span>
+                                <span className="flex items-center gap-1.5 text-caption-1-medium text-text-tertiary">
+                                  <span className="truncate">
+                                    {locale === 'fa' ? platformMeta?.nameFa : platformMeta?.nameEn}
+                                  </span>
+                                  {profile.platform === 'telegram' && (
+                                    <span>· {(profile.telegramVariant ?? 'webk').toUpperCase()}</span>
+                                  )}
+                                  {profile.suspended && (
+                                    <Chip variant="caption" color="yellow" className="py-0 px-1">
+                                      {t.suspendedBadge}
+                                    </Chip>
+                                  )}
+                                </span>
+                              </span>
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-1 pt-0.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              iconOnly
+                              leadingIcon={RiArrowUpSLine}
+                              aria-label={t.moveUpAria}
+                              disabled={index === 0}
+                              onClick={() => handleMoveProfile(index, -1)}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              iconOnly
+                              leadingIcon={RiArrowDownSLine}
+                              aria-label={t.moveDownAria}
+                              disabled={index === profiles.length - 1}
+                              onClick={() => handleMoveProfile(index, 1)}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              iconOnly
+                              leadingIcon={profile.suspended ? RiPlayCircleLine : RiPauseCircleLine}
+                              aria-label={
+                                profile.suspended ? t.resumeProfileAria : t.suspendProfileAria
+                              }
+                              onClick={() => handleToggleSuspended(profile)}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              iconOnly
+                              leadingIcon={RiEditLine}
+                              aria-label={t.editProfileAria}
+                              onClick={() => setEditingProfile(profile)}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="xs"
+                              iconOnly
+                              leadingIcon={RiDeleteBinLine}
+                              aria-label={t.deleteProfileAria}
+                              onClick={() => setDeletingProfile(profile)}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })
+                  )}
                 </div>
+                <ScrollFade progress={sidebarFade.progress} />
               </div>
 
               <Divider className="my-2" />
 
-              <div className="flex flex-col gap-2 pt-1">
+              <div className="flex flex-col gap-1.5 pt-1">
                 <p className="px-2 text-caption-1-semibold text-text-tertiary">
                   {t.sidebarSettingsHeading}
                 </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="small"
+                  leadingIcon={RiSettings3Line}
+                  onClick={() => setSettingsOpen(true)}
+                  className="w-full justify-start"
+                >
+                  {t.settingsButton}
+                </Button>
                 <Button
                   type="button"
                   variant="secondary"
@@ -265,53 +613,130 @@ export default function App() {
               </div>
             </aside>
 
-            <main className="flex flex-1 flex-col rounded-3xl border border-border-button-default bg-background-primary-default p-8 shadow-card">
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex flex-col gap-2 max-w-2xl">
-                  <Chip variant="caption" color="lime" className="w-fit gap-1.5">
-                    <RiShieldKeyholeLine className="size-3.5" aria-hidden />
-                    {t.statusLocalOnly}
-                  </Chip>
-                  <h1 className="text-title-1-medium text-text-primary">{t.welcomeTitle}</h1>
-                  <p className="text-body-regular text-text-secondary">{t.welcomeSubtitle}</p>
+            <main
+              ref={stageRef}
+              className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border-button-default bg-background-primary-default shadow-card"
+            >
+              {activeProfile && activeProfile.suspended ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+                  <div className="flex size-12 items-center justify-center rounded-2xl bg-status-yellow-background text-status-yellow-text">
+                    <RiPauseCircleLine className="size-6" aria-hidden />
+                  </div>
+                  <h1 className="text-title-2-medium text-text-primary">{t.suspendedViewTitle}</h1>
+                  <p className="max-w-md text-body-regular text-text-secondary">
+                    {t.suspendedViewSubtitle}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    leadingIcon={RiPlayCircleLine}
+                    onClick={() => handleToggleSuspended(activeProfile)}
+                  >
+                    {t.resumeNowButton}
+                  </Button>
                 </div>
-              </div>
+              ) : !activeProfile ? (
+                <div className="flex h-full flex-col p-8 overflow-y-auto">
+                  <div className="flex flex-col gap-2 max-w-2xl">
+                    <Chip variant="caption" color="lime" className="w-fit gap-1.5">
+                      <RiShieldKeyholeLine className="size-3.5" aria-hidden />
+                      {t.statusLocalOnly}
+                    </Chip>
+                    <h1 className="text-title-1-medium text-text-primary">{t.welcomeTitle}</h1>
+                    <p className="text-body-regular text-text-secondary">{t.welcomeSubtitle}</p>
+                  </div>
 
-              <Divider className="my-6" />
+                  <Divider className="my-6" />
 
-              <section className="flex flex-col gap-3">
-                <h2 className="text-headline-medium text-text-primary">
-                  {t.supportedPlatformsHeading}
-                </h2>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                  {SUPPORTED_PLATFORMS.map((platform) => (
-                    <div
-                      key={platform.id}
-                      className="flex items-center gap-3 rounded-xl border border-separator-border bg-background-secondary-default px-3.5 py-3"
-                    >
-                      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-primary-default border border-border-button-default text-foreground-icon-secondary">
-                        <RiGlobalLine className="size-4" aria-hidden />
-                      </div>
-                      <span className="truncate text-body-medium text-text-primary">
-                        {locale === 'fa' ? platform.nameFa : platform.nameEn}
-                      </span>
+                  <section className="flex flex-col gap-3">
+                    <h2 className="text-headline-medium text-text-primary">
+                      {t.supportedPlatformsHeading}
+                    </h2>
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                      {SUPPORTED_PLATFORMS.map((platform) => (
+                        <button
+                          key={platform.id}
+                          type="button"
+                          onClick={() => {
+                            setDefaultAddPlatform(platform.id)
+                            setAddModalOpen(true)
+                          }}
+                          className="flex items-center gap-3 rounded-xl border border-separator-border bg-background-secondary-default px-3.5 py-3 text-start transition-colors hover:bg-background-secondary-hover outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                        >
+                          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border-button-default bg-background-primary-default text-foreground-icon-secondary">
+                            <PlatformIcon platform={platform.id} />
+                          </span>
+                          <span className="truncate text-body-medium text-text-primary">
+                            {locale === 'fa' ? platform.nameFa : platform.nameEn}
+                          </span>
+                        </button>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </section>
+                  </section>
 
-              <p className="mt-auto pt-8 text-body-2-regular text-text-tertiary">
-                {t.nextStepHint}
-              </p>
+                  <p className="mt-auto pt-8 text-body-2-regular text-text-tertiary">
+                    {t.nextStepHint}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex h-full items-center justify-center bg-background-secondary-default">
+                  <Spinner className="text-accent-500" />
+                </div>
+              )}
             </main>
+
+            <ProfileFormModal
+              isOpen={addModalOpen}
+              onOpenChange={setAddModalOpen}
+              mode="create"
+              initialPlatform={defaultAddPlatform}
+              locale={locale}
+              t={t}
+              onSubmit={handleCreateProfile}
+            />
+
+            <ProfileFormModal
+              isOpen={Boolean(editingProfile)}
+              onOpenChange={(open) => {
+                if (!open) setEditingProfile(null)
+              }}
+              mode="edit"
+              initialProfile={editingProfile}
+              locale={locale}
+              t={t}
+              onSubmit={handleUpdateProfile}
+            />
+
+            <DeleteProfileDialog
+              profile={deletingProfile}
+              t={t}
+              onClose={() => setDeletingProfile(null)}
+              onConfirm={handleDeleteProfile}
+            />
+
+            <SecuritySettingsModal
+              isOpen={settingsOpen}
+              onOpenChange={setSettingsOpen}
+              t={t}
+              onChangePassword={handleChangePassword}
+              onOpenWipe={() => setWipeOpen(true)}
+            />
+
+            <WipeVaultDialog
+              isOpen={wipeOpen}
+              onOpenChange={setWipeOpen}
+              t={t}
+              onConfirmWipe={handleWipeVault}
+            />
           </div>
         ) : (
-          <div className="flex min-h-screen flex-col items-center justify-center p-6">
+          <div className="flex h-full flex-col items-center justify-center p-6 overflow-y-auto">
             <div className="w-full max-w-md rounded-3xl border border-border-button-default bg-background-primary-default p-6 shadow-card">
               <div className="flex items-center justify-between gap-3 mb-6">
                 <div className="flex items-center gap-2.5">
                   <div className="flex size-9 items-center justify-center rounded-xl bg-accent-500/10 text-accent-600">
-                    {snapshot.status === 'awaiting_recovery_confirmation' ? (
+                    {snapshot.status === 'awaiting_recovery_confirmation' ||
+                    (snapshot.status === 'locked' && lockMode === 'recovery') ? (
                       <RiKey2Line className="size-5" aria-hidden />
                     ) : (
                       <RiLockLine className="size-5" aria-hidden />
@@ -412,12 +837,7 @@ export default function App() {
                     errorMessage={resolvedError ?? undefined}
                   />
 
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    disabled={busy}
-                    className="w-full mt-2"
-                  >
+                  <Button type="submit" variant="primary" disabled={busy} className="w-full mt-2">
                     {busy ? t.creatingVault : t.createVaultButton}
                   </Button>
                 </form>
@@ -426,7 +846,9 @@ export default function App() {
               {snapshot.status === 'awaiting_recovery_confirmation' && (
                 <div className="flex flex-col gap-4">
                   <div className="flex flex-col gap-1">
-                    <h1 className="text-title-2-medium text-text-primary">{t.recoveryTitle}</h1>
+                    <h1 className="text-title-2-medium text-text-primary">
+                      {recoveryIsRotated ? t.recoveryRotatedTitle : t.recoveryTitle}
+                    </h1>
                     <p className="text-body-2-regular text-text-secondary">{t.recoverySubtitle}</p>
                   </div>
 
@@ -452,10 +874,7 @@ export default function App() {
                     <p className="text-body-2-regular text-text-secondary">{t.recoveryWarning}</p>
                   </div>
 
-                  <Checkbox
-                    isSelected={recoveryConfirmed}
-                    onChange={setRecoveryConfirmed}
-                  >
+                  <Checkbox isSelected={recoveryConfirmed} onChange={setRecoveryConfirmed}>
                     {t.recoveryConfirmCheckbox}
                   </Checkbox>
 
@@ -477,7 +896,7 @@ export default function App() {
                 </div>
               )}
 
-              {snapshot.status === 'locked' && (
+              {snapshot.status === 'locked' && lockMode === 'unlock' && (
                 <form onSubmit={handleUnlockSubmit} className="flex flex-col gap-4" noValidate>
                   <div className="flex flex-col gap-1">
                     <h1 className="text-title-2-medium text-text-primary">{t.lockScreenTitle}</h1>
@@ -514,9 +933,126 @@ export default function App() {
                   >
                     {busy ? t.unlocking : t.unlockButton}
                   </Button>
+
+                  <div className="flex flex-col gap-2 pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetInputs()
+                        setLockMode('recovery')
+                      }}
+                      className="text-body-2-medium text-accent-600 hover:underline outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-md cursor-pointer"
+                    >
+                      {t.forgotPasswordLink}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWipeOpen(true)}
+                      className="text-caption-1-medium text-text-tertiary hover:text-text-error-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring rounded-md cursor-pointer"
+                    >
+                      {t.lostBothSecretsLink}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {snapshot.status === 'locked' && lockMode === 'recovery' && (
+                <form
+                  onSubmit={handleRecoveryResetSubmit}
+                  className="flex flex-col gap-4"
+                  noValidate
+                >
+                  <div className="flex flex-col gap-1">
+                    <h1 className="text-title-2-medium text-text-primary">
+                      {t.recoveryUnlockTitle}
+                    </h1>
+                    <p className="text-body-2-regular text-text-secondary">
+                      {t.recoveryUnlockSubtitle}
+                    </p>
+                  </div>
+
+                  <Input
+                    label={t.recoveryKeyInputLabel}
+                    placeholder={t.recoveryKeyInputPlaceholder}
+                    inputDir="ltr"
+                    autoFocus
+                    value={recoveryInput}
+                    onChange={(value) => {
+                      setRecoveryInput(value)
+                      if (errorCode || inlineError) {
+                        setErrorCode(null)
+                        setInlineError(null)
+                      }
+                    }}
+                    leadingIcon={RiKey2Line}
+                  />
+
+                  <Input
+                    label={t.newMasterPasswordLabel}
+                    placeholder={t.masterPasswordPlaceholder}
+                    type={showPassword ? 'text' : 'password'}
+                    inputDir="ltr"
+                    value={password}
+                    onChange={(value) => {
+                      setPassword(value)
+                      if (errorCode || inlineError) {
+                        setErrorCode(null)
+                        setInlineError(null)
+                      }
+                    }}
+                    leadingIcon={RiLockLine}
+                    trailingAddon={toggleVisibilityButton}
+                  />
+
+                  <Input
+                    label={t.confirmPasswordLabel}
+                    placeholder={t.confirmPasswordPlaceholder}
+                    type={showPassword ? 'text' : 'password'}
+                    inputDir="ltr"
+                    value={confirmPassword}
+                    onChange={(value) => {
+                      setConfirmPassword(value)
+                      if (errorCode || inlineError) {
+                        setErrorCode(null)
+                        setInlineError(null)
+                      }
+                    }}
+                    leadingIcon={RiShieldCheckLine}
+                    isInvalid={Boolean(resolvedError)}
+                    errorMessage={resolvedError ?? undefined}
+                  />
+
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={busy || !recoveryInput.trim() || !password}
+                    className="w-full"
+                  >
+                    {t.resetPasswordButton}
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="small"
+                    onClick={() => {
+                      resetInputs()
+                      setLockMode('unlock')
+                    }}
+                    className="w-full"
+                  >
+                    {t.backToUnlock}
+                  </Button>
                 </form>
               )}
             </div>
+
+            <WipeVaultDialog
+              isOpen={wipeOpen}
+              onOpenChange={setWipeOpen}
+              t={t}
+              onConfirmWipe={handleWipeVault}
+            />
           </div>
         )}
       </div>
