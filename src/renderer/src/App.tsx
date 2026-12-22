@@ -355,6 +355,34 @@ export default function App() {
     return res.error.code
   }
 
+  const handleToggleQuickUnlock = async (enable: boolean): Promise<AppErrorCode | null> => {
+    const res = enable
+      ? await window.socialize.enableQuickUnlock()
+      : await window.socialize.disableQuickUnlock()
+    if (res.ok) {
+      setSnapshot(res.data)
+      return null
+    }
+    return res.error.code
+  }
+
+  const handleQuickUnlock = async () => {
+    setErrorCode(null)
+    setInlineError(null)
+    setBusy(true)
+    try {
+      const res = await window.socialize.unlockWithQuickUnlock()
+      if (res.ok) {
+        resetInputs()
+        setSnapshot(res.data)
+      } else {
+        setErrorCode(res.error.code)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleUpdateIdleLock = async (idleLockMinutes: number) => {
     const res = await window.socialize.updateSettings({ idleLockMinutes })
     if (res.ok) {
@@ -828,10 +856,13 @@ export default function App() {
               onOpenChange={setSettingsOpen}
               idleLockMinutes={snapshot.settings?.idleLockMinutes ?? 15}
               defaultNetworkRoute={snapshot.settings?.defaultNetworkRoute ?? { mode: 'system' }}
+              quickUnlockAvailable={Boolean(snapshot.quickUnlockAvailable)}
+              quickUnlockEnabled={Boolean(snapshot.quickUnlockEnabled)}
               t={t}
               onUpdateIdleLock={handleUpdateIdleLock}
               onUpdateDefaultRoute={handleUpdateDefaultRoute}
               onTestRoute={handleTestRoute}
+              onToggleQuickUnlock={handleToggleQuickUnlock}
               onChangePassword={handleChangePassword}
               onOpenWipe={() => setWipeOpen(true)}
             />
@@ -1047,6 +1078,18 @@ export default function App() {
                   >
                     {busy ? t.unlocking : t.unlockButton}
                   </Button>
+
+                  {snapshot.quickUnlockAvailable && snapshot.quickUnlockEnabled && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={handleQuickUnlock}
+                      className="w-full"
+                    >
+                      {t.quickUnlockButton}
+                    </Button>
+                  )}
 
                   <div className="flex flex-col gap-2 pt-1 text-center">
                     <button

@@ -31,6 +31,18 @@ const bridge: SocializeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.UNLOCK_VAULT, { masterPassword }) as Promise<
       SocializeResult<AppStateSnapshot>
     >,
+  unlockWithQuickUnlock: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.UNLOCK_WITH_QUICK_UNLOCK) as Promise<
+      SocializeResult<AppStateSnapshot>
+    >,
+  enableQuickUnlock: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.ENABLE_QUICK_UNLOCK) as Promise<
+      SocializeResult<AppStateSnapshot>
+    >,
+  disableQuickUnlock: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISABLE_QUICK_UNLOCK) as Promise<
+      SocializeResult<AppStateSnapshot>
+    >,
   lockVault: () =>
     ipcRenderer.invoke(IPC_CHANNELS.LOCK_VAULT) as Promise<SocializeResult<AppStateSnapshot>>,
   resetPasswordWithRecovery: (recoveryKey: string, newMasterPassword: string) =>

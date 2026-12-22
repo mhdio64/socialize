@@ -29,6 +29,12 @@ export interface UiCopy {
   lockScreenTitle: string
   lockScreenSubtitle: string
   unlockButton: string
+  quickUnlockButton: string
+  quickUnlockHeading: string
+  quickUnlockDescription: string
+  quickUnlockEnableButton: string
+  quickUnlockDisableButton: string
+  quickUnlockUnavailable: string
   unlocking: string
   lockNowButton: string
   showPassword: string
@@ -175,6 +181,13 @@ export const COPY: Record<Locale, UiCopy> = {
     lockScreenTitle: 'اپ قفل است',
     lockScreenSubtitle: 'برای باز کردن Vault و دسترسی به نشست‌ها، Master Password خود را وارد کنید.',
     unlockButton: 'باز کردن قفل',
+    quickUnlockButton: 'باز کردن سریع با بیومتریک / Keychain',
+    quickUnlockHeading: 'باز کردن سریع (اختیاری)',
+    quickUnlockDescription:
+      'پیش‌فرض خاموش است. Master Password همیشه کلید اصلی باقی می‌ماند و در تغییر رمز/بازیابی این توکن پاک می‌شود.',
+    quickUnlockEnableButton: 'فعال‌سازی باز کردن سریع',
+    quickUnlockDisableButton: 'غیرفعال‌سازی باز کردن سریع',
+    quickUnlockUnavailable: 'Keychain امن روی این سیستم‌عامل در دسترس نیست؛ فقط Master Password استفاده می‌شود.',
     unlocking: 'در حال بررسی...',
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
@@ -298,6 +311,7 @@ export const COPY: Record<Locale, UiCopy> = {
       VAULT_NOT_INITIALIZED: 'Vault هنوز راه‌اندازی نشده است.',
       VAULT_LOCKED: 'ابتدا باید قفل Vault باز شود.',
       VAULT_CORRUPTED: 'فایل Vault معتبر نیست یا آسیب دیده است.',
+      KEYCHAIN_UNAVAILABLE: 'Keychain امن روی این سیستم‌عامل در دسترس نیست.',
       PROFILE_NOT_FOUND: 'Account Profile مورد نظر پیدا نشد.',
       INTERNAL_ERROR: 'خطای غیرمنتظره‌ای رخ داد. دوباره تلاش کنید.'
     }
@@ -334,6 +348,13 @@ export const COPY: Record<Locale, UiCopy> = {
     lockScreenTitle: 'Vault is locked',
     lockScreenSubtitle: 'Enter your Master Password to decrypt the Vault and continue.',
     unlockButton: 'Unlock',
+    quickUnlockButton: 'Quick unlock with OS Keychain',
+    quickUnlockHeading: 'Quick unlock (optional)',
+    quickUnlockDescription:
+      'Disabled by default. Master Password remains the root of trust; rotating, resetting, or wiping clears this token.',
+    quickUnlockEnableButton: 'Enable quick unlock',
+    quickUnlockDisableButton: 'Disable quick unlock',
+    quickUnlockUnavailable: 'Secure OS keychain is unavailable here; using Master Password only.',
     unlocking: 'Verifying...',
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',
@@ -457,6 +478,7 @@ export const COPY: Record<Locale, UiCopy> = {
       VAULT_NOT_INITIALIZED: 'Vault has not been initialized yet.',
       VAULT_LOCKED: 'Vault must be unlocked first.',
       VAULT_CORRUPTED: 'The Vault file is corrupted or invalid.',
+      KEYCHAIN_UNAVAILABLE: 'Secure OS keychain is unavailable on this device.',
       PROFILE_NOT_FOUND: 'Account Profile not found.',
       INTERNAL_ERROR: 'An unexpected error occurred. Please try again.'
     }

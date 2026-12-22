@@ -79,6 +79,8 @@ export interface ViewBounds {
 export interface AppStateSnapshot {
   status: VaultStatus
   locale: Locale
+  quickUnlockAvailable?: boolean
+  quickUnlockEnabled?: boolean
   settings?: VaultSettings
   profiles?: AccountProfile[]
   activeProfileId?: string | null
@@ -97,6 +99,7 @@ export type AppErrorCode =
   | 'VAULT_NOT_INITIALIZED'
   | 'VAULT_LOCKED'
   | 'VAULT_CORRUPTED'
+  | 'KEYCHAIN_UNAVAILABLE'
   | 'PROFILE_NOT_FOUND'
   | 'INTERNAL_ERROR'
 
@@ -135,6 +138,9 @@ export interface SocializeBridge {
   setupVault: (masterPassword: string) => Promise<SocializeResult<SetupVaultResult>>
   confirmRecoveryKey: () => Promise<SocializeResult<AppStateSnapshot>>
   unlockVault: (masterPassword: string) => Promise<SocializeResult<AppStateSnapshot>>
+  unlockWithQuickUnlock: () => Promise<SocializeResult<AppStateSnapshot>>
+  enableQuickUnlock: () => Promise<SocializeResult<AppStateSnapshot>>
+  disableQuickUnlock: () => Promise<SocializeResult<AppStateSnapshot>>
   lockVault: () => Promise<SocializeResult<AppStateSnapshot>>
   resetPasswordWithRecovery: (
     recoveryKey: string,

@@ -66,6 +66,27 @@ export async function dispatchIpcRequest(
         }
         return await service.unlockVault(parsed.data.masterPassword)
       }
+      case IPC_CHANNELS.UNLOCK_WITH_QUICK_UNLOCK: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for unlock-with-quick-unlock')
+        }
+        return await service.unlockWithQuickUnlock()
+      }
+      case IPC_CHANNELS.ENABLE_QUICK_UNLOCK: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for enable-quick-unlock')
+        }
+        return await service.enableQuickUnlock()
+      }
+      case IPC_CHANNELS.DISABLE_QUICK_UNLOCK: {
+        const parsed = emptyPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Unexpected payload for disable-quick-unlock')
+        }
+        return await service.disableQuickUnlock()
+      }
       case IPC_CHANNELS.LOCK_VAULT: {
         const parsed = emptyPayloadSchema.safeParse(rawPayload)
         if (!parsed.success) return validationError('Unexpected payload for lock-vault')

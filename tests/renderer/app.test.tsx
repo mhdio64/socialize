@@ -62,6 +62,12 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
       state = unlockedState()
       return { ok: true as const, data: state }
     }),
+    unlockWithQuickUnlock: vi.fn(async () => {
+      state = unlockedState()
+      return { ok: true as const, data: state }
+    }),
+    enableQuickUnlock: vi.fn(async () => ({ ok: true as const, data: unlockedState() })),
+    disableQuickUnlock: vi.fn(async () => ({ ok: true as const, data: unlockedState() })),
     lockVault: vi.fn(async () => {
       state = { status: 'locked', locale: state.locale, profiles: state.profiles }
       return { ok: true as const, data: { status: 'locked' as const, locale: state.locale } }

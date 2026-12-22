@@ -40,6 +40,7 @@ import {
   wrapDekInSlot,
   zeroBuffer
 } from './crypto'
+import type { OsKeychainAdapter } from '../security/os-keychain'
 import type { SessionArchiveAdapter } from './temp-session-store'
 
 export interface VaultStorageAdapter {
@@ -62,6 +63,7 @@ export interface VaultServiceOptions {
   storage: VaultStorageAdapter
   viewHost?: ProfileViewHostAdapter
   sessionStore?: SessionArchiveAdapter
+  keychain?: OsKeychainAdapter
   networkProbe?: (route: NetworkRoute) => Promise<NetworkTestResult>
   clock?: () => number
   kdfParams?: KdfParams
@@ -134,6 +136,7 @@ export class VaultService {
   private readonly storage: VaultStorageAdapter
   private readonly viewHost: ProfileViewHostAdapter | null
   private readonly sessionStore: SessionArchiveAdapter | null
+  private readonly keychain: OsKeychainAdapter | null
   private readonly networkProbe: (route: NetworkRoute) => Promise<NetworkTestResult>
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
@@ -142,6 +145,8 @@ export class VaultService {
 
   private cachedLocale: Locale = DEFAULT_LOCALE
   private localeLoaded = false
+  private quickUnlockAvailable = false
+  private quickUnlockEnabled = false
 
   private dek: Buffer | null = null
   private envelope: VaultEnvelope | null = null
@@ -153,6 +158,7 @@ export class VaultService {
     this.storage = options.storage
     this.viewHost = options.viewHost ?? null
     this.sessionStore = options.sessionStore ?? null
+    this.keychain = options.keychain ?? null
     this.networkProbe = options.networkProbe ?? probeNetworkRoute
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
@@ -160,9 +166,21 @@ export class VaultService {
     this.onStateChanged = options.onStateChanged
   }
 
+  private async refreshQuickUnlockFlags(): Promise<void> {
+    if (!this.keychain) {
+      this.quickUnlockAvailable = false
+      this.quickUnlockEnabled = false
+      return
+    }
+    this.quickUnlockAvailable = await this.keychain.isAvailable()
+    this.quickUnlockEnabled =
+      this.quickUnlockAvailable && (await this.keychain.hasStoredToken())
+  }
+
   /** Cleans orphaned temporary session directories left after a crash or power loss. */
   async initialize(): Promise<void> {
     await this.ensureLocaleLoaded()
+    await this.refreshQuickUnlockFlags()
     await this.sessionStore?.sweepOrphanedDirs()
   }
 
@@ -178,22 +196,55 @@ export class VaultService {
 
   private buildSnapshot(exists: boolean): AppStateSnapshot {
     if (!exists) {
-      return { status: 'uninitialized', locale: this.cachedLocale }
+      return {
+        status: 'uninitialized',
+        locale: this.cachedLocale,
+        ...(this.keychain
+          ? {
+              quickUnlockAvailable: this.quickUnlockAvailable,
+              quickUnlockEnabled: this.quickUnlockEnabled
+            }
+          : {})
+      }
     }
     if (this.awaitingRecoveryConfirmation && this.dek && this.payload) {
-      return { status: 'awaiting_recovery_confirmation', locale: this.cachedLocale }
+      return {
+        status: 'awaiting_recovery_confirmation',
+        locale: this.cachedLocale,
+        ...(this.keychain
+          ? {
+              quickUnlockAvailable: this.quickUnlockAvailable,
+              quickUnlockEnabled: this.quickUnlockEnabled
+            }
+          : {})
+      }
     }
     if (this.dek && this.payload) {
       return {
         status: 'unlocked',
         locale: this.payload.settings.locale,
+        ...(this.keychain
+          ? {
+              quickUnlockAvailable: this.quickUnlockAvailable,
+              quickUnlockEnabled: this.quickUnlockEnabled
+            }
+          : {}),
         settings: { ...this.payload.settings },
         profiles: sortProfiles(this.payload.profiles).map((p) => ({ ...p })),
         activeProfileId: this.activeProfileId
       }
     }
     // Never leak Vault settings or Account Profile metadata while locked.
-    return { status: 'locked', locale: this.cachedLocale }
+    return {
+      status: 'locked',
+      locale: this.cachedLocale,
+      ...(this.keychain
+        ? {
+            quickUnlockAvailable: this.quickUnlockAvailable,
+            quickUnlockEnabled: this.quickUnlockEnabled
+          }
+        : {})
+    }
   }
 
   private emitState(snapshot: AppStateSnapshot): void {
@@ -255,6 +306,7 @@ export class VaultService {
 
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
+    await this.refreshQuickUnlockFlags()
     const exists = await this.storage.vaultExists()
     return ok(this.buildSnapshot(exists))
   }
@@ -365,6 +417,75 @@ export class VaultService {
     }
   }
 
+  async enableQuickUnlock(): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.requireUnlocked() || !this.dek) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    if (!this.keychain || !(await this.keychain.isAvailable())) {
+      await this.refreshQuickUnlockFlags()
+      return err('KEYCHAIN_UNAVAILABLE', 'OS Keychain quick-unlock is unavailable')
+    }
+    const saved = await this.keychain.saveToken(this.dek, 'Enable Socialize quick-unlock')
+    await this.refreshQuickUnlockFlags()
+    if (!saved) {
+      return err('KEYCHAIN_UNAVAILABLE', 'Could not store quick-unlock token')
+    }
+    return ok(this.buildSnapshot(true))
+  }
+
+  async disableQuickUnlock(): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    await this.keychain?.clearToken()
+    await this.refreshQuickUnlockFlags()
+    const exists = await this.storage.vaultExists()
+    return ok(this.buildSnapshot(exists))
+  }
+
+  async unlockWithQuickUnlock(): Promise<SocializeResult<AppStateSnapshot>> {
+    await this.ensureLocaleLoaded()
+    if (!this.keychain || !(await this.keychain.isAvailable())) {
+      await this.refreshQuickUnlockFlags()
+      return err('KEYCHAIN_UNAVAILABLE', 'OS Keychain quick-unlock is unavailable')
+    }
+
+    const envResult = await this.loadValidatedEnvelope()
+    if (!envResult.ok) return envResult
+
+    let candidateDek: Buffer | null = null
+    try {
+      candidateDek = await this.keychain.loadToken('Unlock your Socialize Vault')
+      if (!candidateDek) {
+        await this.refreshQuickUnlockFlags()
+        return err('INVALID_CREDENTIALS', 'Quick-unlock failed; enter your Master Password')
+      }
+
+      const decryptedBytes = decryptAesGcm(envResult.data.payload, candidateDek, AAD_PAYLOAD)
+      const parsedPayload: unknown = JSON.parse(decryptedBytes.toString('utf8'))
+      zeroBuffer(decryptedBytes)
+
+      if (!isValidVaultPayload(parsedPayload)) {
+        zeroBuffer(candidateDek)
+        return err('VAULT_CORRUPTED', 'Vault payload format is invalid')
+      }
+
+      this.clearMemory()
+      this.dek = candidateDek
+      this.envelope = envResult.data
+      this.payload = normalizeVaultPayload(parsedPayload)
+      this.cachedLocale = this.payload.settings.locale
+      this.awaitingRecoveryConfirmation = false
+
+      await this.storage.writeUiPrefs({ locale: this.cachedLocale })
+      return ok(this.buildSnapshot(true))
+    } catch {
+      zeroBuffer(candidateDek)
+      await this.keychain.clearToken()
+      await this.refreshQuickUnlockFlags()
+      return err('INVALID_CREDENTIALS', 'Quick-unlock token invalidated; enter your Master Password')
+    }
+  }
+
   async resetPasswordWithRecovery(
     recoveryKey: string,
     newMasterPassword: string
@@ -411,6 +532,8 @@ export class VaultService {
       }
 
       await this.storage.writeVault(JSON.stringify(updatedEnvelope))
+      await this.keychain?.clearToken()
+      await this.refreshQuickUnlockFlags()
 
       this.clearMemory()
       this.dek = candidateDek
@@ -463,6 +586,8 @@ export class VaultService {
 
       await this.storage.writeVault(JSON.stringify(updatedEnvelope))
       this.envelope = updatedEnvelope
+      await this.keychain?.clearToken()
+      await this.refreshQuickUnlockFlags()
       return ok(this.buildSnapshot(true))
     } finally {
       zeroBuffer(verifiedDek)
@@ -482,6 +607,8 @@ export class VaultService {
     }
 
     await this.sessionStore?.wipeRunDir()
+    await this.keychain?.clearToken()
+    await this.refreshQuickUnlockFlags()
     await this.storage.deleteVault()
     this.clearMemory()
     const snapshot = this.buildSnapshot(false)

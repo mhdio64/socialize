@@ -1,11 +1,12 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, powerMonitor } from 'electron'
+import { app, BrowserWindow, powerMonitor, safeStorage, systemPreferences } from 'electron'
 import { IPC_EVENTS } from '@shared/ipc'
 import type { AppStateSnapshot } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
 import { TempSessionStore } from './vault/temp-session-store'
 import { ElectronProfileViewHost } from './browser/profile-view-host'
 import { AutoLockController } from './security/auto-lock'
+import { ElectronSafeStorageKeychain } from './security/os-keychain'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
@@ -89,6 +90,19 @@ if (!gotSingleInstanceLock) {
   app.whenReady().then(async () => {
     const vaultDir = join(app.getPath('userData'), 'vault')
     const sessionStore = new TempSessionStore()
+    const keychain = new ElectronSafeStorageKeychain({
+      vaultDir,
+      isEncryptionAvailable: () => safeStorage.isEncryptionAvailable(),
+      getSelectedStorageBackend: () =>
+        typeof safeStorage.getSelectedStorageBackend === 'function'
+          ? safeStorage.getSelectedStorageBackend()
+          : 'unknown',
+      encryptString: (plainText) => safeStorage.encryptString(plainText),
+      decryptString: (encrypted) => safeStorage.decryptString(encrypted),
+      canPromptTouchId: () =>
+        process.platform === 'darwin' && systemPreferences.canPromptTouchID(),
+      promptTouchId: (reason) => systemPreferences.promptTouchID(reason)
+    })
     const viewHost = new ElectronProfileViewHost({
       getWindow: () => mainWindow,
       appName: app.getName(),
@@ -105,6 +119,7 @@ if (!gotSingleInstanceLock) {
       storage: new FileVaultStorage(vaultDir),
       viewHost,
       sessionStore,
+      keychain,
       onStateChanged: broadcastState
     })
 

@@ -356,10 +356,13 @@ interface SecuritySettingsModalProps {
   onOpenChange: (open: boolean) => void
   idleLockMinutes: number
   defaultNetworkRoute: NetworkRoute
+  quickUnlockAvailable: boolean
+  quickUnlockEnabled: boolean
   t: UiCopy
   onUpdateIdleLock: (minutes: number) => Promise<void>
   onUpdateDefaultRoute: (route: NetworkRoute) => Promise<AppErrorCode | null>
   onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
+  onToggleQuickUnlock: (enabled: boolean) => Promise<AppErrorCode | null>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AppErrorCode | null>
   onOpenWipe: () => void
 }
@@ -371,10 +374,13 @@ export function SecuritySettingsModal({
   onOpenChange,
   idleLockMinutes,
   defaultNetworkRoute,
+  quickUnlockAvailable,
+  quickUnlockEnabled,
   t,
   onUpdateIdleLock,
   onUpdateDefaultRoute,
   onTestRoute,
+  onToggleQuickUnlock,
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
@@ -486,6 +492,26 @@ export function SecuritySettingsModal({
               )
             })}
           </Select>
+        </div>
+
+        <Divider />
+
+        <div className="flex flex-col gap-2">
+          <p className="text-body-medium text-text-primary">{t.quickUnlockHeading}</p>
+          <p className="text-body-2-regular text-text-secondary">
+            {quickUnlockAvailable ? t.quickUnlockDescription : t.quickUnlockUnavailable}
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="small"
+              disabled={!quickUnlockAvailable && !quickUnlockEnabled}
+              onClick={() => void onToggleQuickUnlock(!quickUnlockEnabled)}
+            >
+              {quickUnlockEnabled ? t.quickUnlockDisableButton : t.quickUnlockEnableButton}
+            </Button>
+          </div>
         </div>
 
         <Divider />
