@@ -113,6 +113,15 @@ const bridge: SocializeBridge = {
     return () => {
       ipcRenderer.removeListener(IPC_EVENTS.STATE_CHANGED, handler)
     }
+  },
+  onBadgesChanged: (listener: (counts: Record<string, number>) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, counts: Record<string, number>) => {
+      listener(counts)
+    }
+    ipcRenderer.on(IPC_EVENTS.BADGES_CHANGED, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_EVENTS.BADGES_CHANGED, handler)
+    }
   }
 }
 

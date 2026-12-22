@@ -84,6 +84,7 @@ export default function App() {
   const [deletingProfile, setDeletingProfile] = useState<AccountProfile | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [wipeOpen, setWipeOpen] = useState(false)
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
 
   const stageRef = useRef<HTMLDivElement>(null)
   const sidebarFade = useScrollFade()
@@ -124,13 +125,19 @@ export default function App() {
         setDeletingProfile(null)
         setSettingsOpen(false)
         setWipeOpen(false)
+        setUnreadCounts({})
         setLockMode('unlock')
       }
       setSnapshot(nextSnapshot)
     })
+    const unsubscribeBadges = window.socialize.onBadgesChanged((counts) => {
+      if (!active) return
+      setUnreadCounts(counts)
+    })
     return () => {
       active = false
       unsubscribe()
+      unsubscribeBadges()
     }
   }, [])
 
@@ -390,6 +397,13 @@ export default function App() {
     }
   }
 
+  const handleUpdateNotificationPrivacy = async (notificationPrivacyMode: boolean) => {
+    const res = await window.socialize.updateSettings({ notificationPrivacyMode })
+    if (res.ok) {
+      setSnapshot(res.data)
+    }
+  }
+
   const handleUpdateDefaultRoute = async (
     defaultNetworkRoute: NetworkRoute
   ): Promise<AppErrorCode | null> => {
@@ -616,8 +630,15 @@ export default function App() {
                                 <PlatformIcon platform={profile.platform} />
                               </span>
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate text-body-2-medium text-text-primary">
-                                  {profile.label}
+                                <span className="flex items-center justify-between gap-1.5">
+                                  <span className="block truncate text-body-2-medium text-text-primary">
+                                    {profile.label}
+                                  </span>
+                                  {(unreadCounts[profile.id] ?? 0) > 0 && (
+                                    <Chip variant="caption" color="blue" className="py-0 px-1.5 shrink-0">
+                                      {unreadCounts[profile.id]}
+                                    </Chip>
+                                  )}
                                 </span>
                                 <span className="flex items-center gap-1.5 text-caption-1-medium text-text-tertiary">
                                   <span className="truncate">
@@ -858,8 +879,10 @@ export default function App() {
               defaultNetworkRoute={snapshot.settings?.defaultNetworkRoute ?? { mode: 'system' }}
               quickUnlockAvailable={Boolean(snapshot.quickUnlockAvailable)}
               quickUnlockEnabled={Boolean(snapshot.quickUnlockEnabled)}
+              notificationPrivacyMode={Boolean(snapshot.settings?.notificationPrivacyMode)}
               t={t}
               onUpdateIdleLock={handleUpdateIdleLock}
+              onUpdateNotificationPrivacy={handleUpdateNotificationPrivacy}
               onUpdateDefaultRoute={handleUpdateDefaultRoute}
               onTestRoute={handleTestRoute}
               onToggleQuickUnlock={handleToggleQuickUnlock}

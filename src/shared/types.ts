@@ -46,6 +46,7 @@ export interface VaultSettings {
   locale: Locale
   idleLockMinutes: number
   defaultNetworkRoute: NetworkRoute
+  notificationPrivacyMode?: boolean
 }
 
 export interface UiPrefs {
@@ -84,6 +85,7 @@ export interface AppStateSnapshot {
   settings?: VaultSettings
   profiles?: AccountProfile[]
   activeProfileId?: string | null
+  unreadCounts?: Record<string, number>
 }
 
 export interface SetupVaultResult {
@@ -167,4 +169,5 @@ export interface SocializeBridge {
   deleteProfile: (id: string) => Promise<SocializeResult<AppStateSnapshot>>
   setViewBounds: (bounds: ViewBounds) => Promise<SocializeResult<null>>
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void
+  onBadgesChanged: (listener: (counts: Record<string, number>) => void) => () => void
 }

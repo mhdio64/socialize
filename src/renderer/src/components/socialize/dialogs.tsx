@@ -17,6 +17,7 @@ import { Button } from '@/components/base/buttons/button'
 import { Input } from '@/components/base/input/input'
 import { Select, SelectItem } from '@/components/base/select/select'
 import { Chip } from '@/components/base/badges/chip'
+import { Checkbox } from '@/components/base/checkbox/checkbox'
 import { Divider } from '@/components/base/divider/divider'
 import {
   type AccountProfile,
@@ -358,8 +359,10 @@ interface SecuritySettingsModalProps {
   defaultNetworkRoute: NetworkRoute
   quickUnlockAvailable: boolean
   quickUnlockEnabled: boolean
+  notificationPrivacyMode: boolean
   t: UiCopy
   onUpdateIdleLock: (minutes: number) => Promise<void>
+  onUpdateNotificationPrivacy: (enabled: boolean) => Promise<void>
   onUpdateDefaultRoute: (route: NetworkRoute) => Promise<AppErrorCode | null>
   onTestRoute: (route: NetworkRoute) => Promise<NetworkTestResult | null>
   onToggleQuickUnlock: (enabled: boolean) => Promise<AppErrorCode | null>
@@ -376,8 +379,10 @@ export function SecuritySettingsModal({
   defaultNetworkRoute,
   quickUnlockAvailable,
   quickUnlockEnabled,
+  notificationPrivacyMode,
   t,
   onUpdateIdleLock,
+  onUpdateNotificationPrivacy,
   onUpdateDefaultRoute,
   onTestRoute,
   onToggleQuickUnlock,
@@ -512,6 +517,18 @@ export function SecuritySettingsModal({
               {quickUnlockEnabled ? t.quickUnlockDisableButton : t.quickUnlockEnableButton}
             </Button>
           </div>
+        </div>
+
+        <Divider />
+
+        <div className="flex flex-col gap-2">
+          <p className="text-body-medium text-text-primary">{t.notificationPrivacyHeading}</p>
+          <Checkbox
+            isSelected={notificationPrivacyMode}
+            onChange={(checked) => void onUpdateNotificationPrivacy(checked)}
+          >
+            {t.notificationPrivacyToggle}
+          </Checkbox>
         </div>
 
         <Divider />

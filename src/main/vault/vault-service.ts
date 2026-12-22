@@ -304,6 +304,16 @@ export class VaultService {
     return this.payload.settings.idleLockMinutes
   }
 
+  getNotificationPrivacyMode(): boolean {
+    if (!this.requireUnlocked() || !this.payload) return true
+    return Boolean(this.payload.settings.notificationPrivacyMode)
+  }
+
+  getLocale(): Locale {
+    if (this.requireUnlocked() && this.payload) return this.payload.settings.locale
+    return this.cachedLocale
+  }
+
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
     await this.refreshQuickUnlockFlags()
@@ -687,6 +697,9 @@ export class VaultService {
           ...(patch.idleLockMinutes !== undefined ? { idleLockMinutes: patch.idleLockMinutes } : {}),
           ...(patch.defaultNetworkRoute !== undefined
             ? { defaultNetworkRoute: patch.defaultNetworkRoute }
+            : {}),
+          ...(patch.notificationPrivacyMode !== undefined
+            ? { notificationPrivacyMode: patch.notificationPrivacyMode }
             : {})
         }
       }

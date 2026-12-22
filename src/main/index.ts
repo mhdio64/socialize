@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, powerMonitor, safeStorage, systemPreferences } from 'electron'
+import { app, BrowserWindow, Notification, powerMonitor, safeStorage, systemPreferences, type Tray } from 'electron'
 import { IPC_EVENTS } from '@shared/ipc'
 import type { AppStateSnapshot } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
@@ -7,17 +7,30 @@ import { TempSessionStore } from './vault/temp-session-store'
 import { ElectronProfileViewHost } from './browser/profile-view-host'
 import { AutoLockController } from './security/auto-lock'
 import { ElectronSafeStorageKeychain } from './security/os-keychain'
+import { NotificationCoordinator } from './notifications/notification-manager'
+import { createSystemTray } from './tray/system-tray'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
 let mainWindow: BrowserWindow | null = null
 let vaultService: VaultService | null = null
 let autoLock: AutoLockController | null = null
+let notifications: NotificationCoordinator | null = null
+let tray: Tray | null = null
 let isQuitting = false
 
 function broadcastState(snapshot: AppStateSnapshot): void {
+  if (snapshot.status !== 'unlocked') {
+    notifications?.clearAll()
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC_EVENTS.STATE_CHANGED, snapshot)
+  }
+}
+
+function broadcastBadges(counts: Record<string, number>): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_EVENTS.BADGES_CHANGED, counts)
   }
 }
 
@@ -63,6 +76,14 @@ function createMainWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => {
     win.show()
+  })
+
+  // Minimize to tray while running so unlocked desktop notifications continue arriving.
+  win.on('close', (event) => {
+    if (!isQuitting && tray) {
+      event.preventDefault()
+      win.hide()
+    }
   })
 
   const devServerUrl = process.env['ELECTRON_RENDERER_URL']
@@ -112,7 +133,29 @@ if (!gotSingleInstanceLock) {
       getProfilePermissions: (profileId) => vaultService?.getProfilePermissions(profileId) ?? {},
       onSaveProfilePermission: async (profileId, permission, decision) => {
         await vaultService?.setProfilePermission(profileId, permission, decision)
+      },
+      onPageTitleUpdated: (profileId, title) => {
+        notifications?.updateUnreadFromTitle(profileId, title)
       }
+    })
+
+    notifications = new NotificationCoordinator({
+      isUnlocked: () => vaultService?.isUnlocked() ?? false,
+      getPrivacyMode: () => vaultService?.getNotificationPrivacyMode() ?? true,
+      getLocale: () => vaultService?.getLocale() ?? 'fa',
+      showOsNotification: (payload) => {
+        if (!Notification.isSupported()) return
+        const n = new Notification({ title: payload.title, body: payload.body })
+        n.on('click', () => {
+          if (mainWindow) {
+            if (mainWindow.isMinimized()) mainWindow.restore()
+            mainWindow.show()
+            mainWindow.focus()
+          }
+        })
+        n.show()
+      },
+      onBadgesChanged: broadcastBadges
     })
 
     vaultService = new VaultService({
@@ -145,6 +188,25 @@ if (!gotSingleInstanceLock) {
 
     registerIpcHandlers(vaultService)
     mainWindow = createMainWindow()
+
+    try {
+      tray = createSystemTray({
+        onShow: () => {
+          if (!mainWindow) mainWindow = createMainWindow()
+          if (mainWindow.isMinimized()) mainWindow.restore()
+          mainWindow.show()
+          mainWindow.focus()
+        },
+        onLock: () => {
+          void autoLock?.trigger('manual')
+        },
+        onQuit: () => {
+          app.quit()
+        }
+      })
+    } catch {
+      tray = null
+    }
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

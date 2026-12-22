@@ -214,7 +214,8 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
       return { ok: true as const, data: state }
     }),
     setViewBounds: vi.fn(async () => ({ ok: true as const, data: null })),
-    onStateChanged: vi.fn(() => () => undefined)
+    onStateChanged: vi.fn(() => () => undefined),
+    onBadgesChanged: vi.fn(() => () => undefined)
   }
 }
 

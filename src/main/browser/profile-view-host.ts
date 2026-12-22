@@ -78,6 +78,7 @@ export interface ElectronProfileViewHostOptions {
     permission: PermissionKind,
     decision: PermissionDecision
   ) => Promise<void> | void
+  onPageTitleUpdated?: (profileId: string, title: string) => void
 }
 
 function isManualLockShortcut(input: Electron.Input): boolean {
@@ -92,6 +93,7 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   private readonly onManualLockShortcut?: () => void
   private readonly getProfilePermissions?: ElectronProfileViewHostOptions['getProfilePermissions']
   private readonly onSaveProfilePermission?: ElectronProfileViewHostOptions['onSaveProfilePermission']
+  private readonly onPageTitleUpdated?: ElectronProfileViewHostOptions['onPageTitleUpdated']
   private readonly views = new Map<string, MountedViewEntry>()
   private activeProfileId: string | null = null
   private lastBounds: ViewBounds = { ...DEFAULT_BOUNDS }
@@ -102,6 +104,7 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     this.onManualLockShortcut = options.onManualLockShortcut
     this.getProfilePermissions = options.getProfilePermissions
     this.onSaveProfilePermission = options.onSaveProfilePermission
+    this.onPageTitleUpdated = options.onPageTitleUpdated
   }
 
   private async applyRuntimeToEntry(
@@ -290,6 +293,10 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
         event.preventDefault()
         callback(entry.runtime.route.username ?? '', entry.runtime.route.password ?? '')
       }
+    })
+
+    view.webContents.on('page-title-updated', (_event, title) => {
+      this.onPageTitleUpdated?.(profile.id, title)
     })
 
     view.webContents.on('before-input-event', (event, input) => {

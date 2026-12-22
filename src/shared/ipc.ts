@@ -26,7 +26,8 @@ export const IPC_CHANNELS = {
 } as const
 
 export const IPC_EVENTS = {
-  STATE_CHANGED: 'socialize:state-changed'
+  STATE_CHANGED: 'socialize:state-changed',
+  BADGES_CHANGED: 'socialize:badges-changed'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -156,7 +157,8 @@ export const updateSettingsPayloadSchema = z
   .object({
     locale: localeSchema.optional(),
     idleLockMinutes: z.number().int().min(0).max(240).optional(),
-    defaultNetworkRoute: networkRouteSchema.optional()
+    defaultNetworkRoute: networkRouteSchema.optional(),
+    notificationPrivacyMode: z.boolean().optional()
   })
   .strict()
 
