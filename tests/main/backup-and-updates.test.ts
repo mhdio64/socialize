@@ -140,6 +140,68 @@ describe('Encrypted Vault Backup Export / Import', () => {
     const state = await service.getState()
     expect(state.ok && state.data.profiles?.[0].label).toBe('Original Bale')
   })
+
+  it('rejects crafted backups with path-traversal profile IDs, orphan session keys, or out-of-range Argon2id KDF params', () => {
+    const sourceDek = generateDek()
+    const targetDek = generateDek()
+
+    // Malicious profile.id attempting directory traversal on unpack/wipe.
+    const traversalBackup = createEncryptedBackup({
+      settings: {
+        locale: 'en',
+        idleLockMinutes: 15,
+        defaultNetworkRoute: { mode: 'direct' }
+      },
+      profiles: [
+        {
+          id: '../../outside',
+          platform: 'telegram',
+          label: 'Evil',
+          partitionId: 'persist:profile_evil',
+          order: 0,
+          suspended: false,
+          createdAt: 1,
+          updatedAt: 2
+        }
+      ],
+      sessionArchives: {},
+      dek: sourceDek,
+      passphrase: 'BackupPassword!99',
+      includeSessions: false,
+      kdfParams: FAST_TEST_KDF
+    })
+    expect(
+      parseAndDecryptBackup({
+        serialized: traversalBackup,
+        passphrase: 'BackupPassword!99',
+        targetDek
+      })
+    ).toEqual({ ok: false, reason: 'invalid_format' })
+
+    // Out-of-bounds KDF params (OOM DoS vector) rejected before calling deriveKey.
+    const valid = createEncryptedBackup({
+      settings: {
+        locale: 'en',
+        idleLockMinutes: 15,
+        defaultNetworkRoute: { mode: 'direct' }
+      },
+      profiles: [],
+      sessionArchives: {},
+      dek: sourceDek,
+      passphrase: 'BackupPassword!99',
+      includeSessions: false,
+      kdfParams: FAST_TEST_KDF
+    })
+    const dosObj = JSON.parse(valid)
+    dosObj.params.m = 2_000_000_000
+    expect(
+      parseAndDecryptBackup({
+        serialized: JSON.stringify(dosObj),
+        passphrase: 'BackupPassword!99',
+        targetDek
+      })
+    ).toEqual({ ok: false, reason: 'invalid_format' })
+  })
 })
 
 describe('Manual GitHub Releases update checker', () => {

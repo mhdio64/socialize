@@ -19,6 +19,32 @@ export const DEFAULT_KDF_PARAMS: KdfParams = {
   dkLen: 32
 }
 
+export const MIN_KDF_MEMORY_KIB = 1024
+export const MAX_KDF_MEMORY_KIB = 262_144
+export const MAX_KDF_ITERATIONS = 10
+export const MAX_KDF_PARALLELISM = 4
+
+/** Rejects out-of-range Argon2id parameters to prevent OOM/CPU DoS on tampered files. */
+export function validateKdfParams(params: unknown): params is KdfParams {
+  if (!params || typeof params !== 'object') return false
+  const p = params as Partial<KdfParams>
+  return (
+    typeof p.m === 'number' &&
+    Number.isInteger(p.m) &&
+    p.m >= MIN_KDF_MEMORY_KIB &&
+    p.m <= MAX_KDF_MEMORY_KIB &&
+    typeof p.t === 'number' &&
+    Number.isInteger(p.t) &&
+    p.t >= 1 &&
+    p.t <= MAX_KDF_ITERATIONS &&
+    typeof p.p === 'number' &&
+    Number.isInteger(p.p) &&
+    p.p >= 1 &&
+    p.p <= MAX_KDF_PARALLELISM &&
+    p.dkLen === 32
+  )
+}
+
 export interface EncryptedBlob {
   iv: string
   tag: string
@@ -151,6 +177,9 @@ export function wrapDekInSlot(
 export function unwrapDekFromSlot(slot: KeySlot, secret: string, aad: Buffer): Buffer {
   if (slot.algorithm !== 'argon2id+aes-256-gcm') {
     throw new Error('Unsupported key slot algorithm')
+  }
+  if (!validateKdfParams(slot.params)) {
+    throw new Error('Invalid key slot KDF parameters')
   }
   const salt = Buffer.from(slot.salt, 'base64')
   const kek = deriveKey(secret, salt, slot.params)

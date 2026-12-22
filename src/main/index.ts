@@ -255,7 +255,9 @@ if (!gotSingleInstanceLock) {
       void autoLock?.trigger('sleep')
     })
 
-    registerIpcHandlers(vaultService)
+    registerIpcHandlers(vaultService, () =>
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+    )
     mainWindow = createMainWindow()
 
     // Perform a lightweight release check shortly after launch when enabled

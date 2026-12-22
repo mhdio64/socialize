@@ -1,7 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { access, constants, mkdir, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+
+const SAFE_PROFILE_ID_RE = /^[a-zA-Z0-9_-]+$/
+
+function resolveSafeProfileDir(runDir: string, profileId: string): string {
+  if (!SAFE_PROFILE_ID_RE.test(profileId)) {
+    throw new Error('Unsafe profile ID')
+  }
+  const resolvedRunDir = resolve(runDir)
+  const resolvedTarget = resolve(resolvedRunDir, profileId)
+  const rel = relative(resolvedRunDir, resolvedTarget)
+  if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error('Profile directory escapes session root')
+  }
+  return resolvedTarget
+}
 import type { EncryptedBlob } from './crypto'
 import {
   decryptSessionArchive,
@@ -106,7 +121,7 @@ export class TempSessionStore implements SessionArchiveAdapter {
     if (existing) return existing
 
     const runDir = await this.ensureRunDir()
-    const profileDir = join(runDir, profileId)
+    const profileDir = resolveSafeProfileDir(runDir, profileId)
     await mkdir(profileDir, { recursive: true, mode: 0o700 })
 
     if (archive) {

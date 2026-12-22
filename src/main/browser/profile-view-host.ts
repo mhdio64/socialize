@@ -5,7 +5,8 @@ import {
   session,
   shell,
   type BrowserWindow,
-  type Session
+  type Session,
+  type WebContents
 } from 'electron'
 import type {
   AccountProfile,
@@ -58,6 +59,7 @@ interface MountedViewEntry {
   profileLabel: string
   usesCustomPath: boolean
   runtime: ProfileRuntimePolicy
+  childWindows: Set<BrowserWindow>
 }
 
 const DEFAULT_BOUNDS: ViewBounds = {
@@ -117,6 +119,11 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
 
     if (!entry.view.webContents.isDestroyed()) {
       entry.view.webContents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(runtime.route))
+    }
+    for (const childWin of entry.childWindows) {
+      if (!childWin.isDestroyed() && !childWin.webContents.isDestroyed()) {
+        childWin.webContents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(runtime.route))
+      }
     }
 
     const acceptLanguage = buildAcceptLanguageHeader(runtime.localeOverride)
@@ -202,9 +209,17 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       })
     })
 
+    this.attachWebContentsSecurity(view.webContents, entry)
+  }
+
+  private attachWebContentsSecurity(contents: WebContents, entry: MountedViewEntry): void {
+    const { profileSession } = entry
+
+    contents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(entry.runtime.route))
+
     // Same-origin / allowlisted OAuth popups inherit this exact Session & Network Route;
     // other external HTTP(S) links open in the OS default browser.
-    view.webContents.setWindowOpenHandler(({ url: targetUrl }) => {
+    contents.setWindowOpenHandler(({ url: targetUrl }) => {
       const action = classifyNavigationTarget(targetUrl, entry.currentUrl)
       if (action === 'same-session-popup') {
         return {
@@ -230,10 +245,38 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       return { action: 'deny' }
     })
 
-    view.webContents.on('will-navigate', (event, targetUrl) => {
+    // Ensure child OAuth popup windows receive the exact same WebRTC, navigation,
+    // proxy-auth, popup, and manual-lock protections as the primary profile view.
+    contents.on('did-create-window', (childWindow) => {
+      entry.childWindows.add(childWindow)
+      childWindow.once('closed', () => {
+        entry.childWindows.delete(childWindow)
+      })
+      this.attachWebContentsSecurity(childWindow.webContents, entry)
+    })
+
+    contents.on('will-navigate', (event, targetUrl) => {
       const action = classifyNavigationTarget(targetUrl, entry.currentUrl)
       if (action === 'block') {
         event.preventDefault()
+      }
+    })
+
+    contents.on('login', (event, _request, authInfo, callback) => {
+      if (
+        authInfo.isProxy &&
+        entry.runtime.route.mode === 'proxy' &&
+        isMatchingProxyAuth(entry.runtime.route, authInfo.host, authInfo.port)
+      ) {
+        event.preventDefault()
+        callback(entry.runtime.route.username ?? '', entry.runtime.route.password ?? '')
+      }
+    })
+
+    contents.on('before-input-event', (event, input) => {
+      if (isManualLockShortcut(input)) {
+        event.preventDefault()
+        this.onManualLockShortcut?.()
       }
     })
   }
@@ -277,33 +320,16 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       currentUrl: url,
       profileLabel: profile.label,
       usesCustomPath,
-      runtime
+      runtime,
+      childWindows: new Set()
     }
 
     // Apply proxy, WebRTC, and browser security policies BEFORE first navigation.
     await this.applyRuntimeToEntry(entry, runtime)
     this.wireSecurityPolicies(profile.id, entry)
 
-    view.webContents.on('login', (event, _request, authInfo, callback) => {
-      if (
-        authInfo.isProxy &&
-        entry.runtime.route.mode === 'proxy' &&
-        isMatchingProxyAuth(entry.runtime.route, authInfo.host, authInfo.port)
-      ) {
-        event.preventDefault()
-        callback(entry.runtime.route.username ?? '', entry.runtime.route.password ?? '')
-      }
-    })
-
     view.webContents.on('page-title-updated', (_event, title) => {
       this.onPageTitleUpdated?.(profile.id, title)
-    })
-
-    view.webContents.on('before-input-event', (event, input) => {
-      if (isManualLockShortcut(input)) {
-        event.preventDefault()
-        this.onManualLockShortcut?.()
-      }
     })
 
     void view.webContents.loadURL(url)
@@ -366,6 +392,12 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   }
 
   private async closeEntry(entry: MountedViewEntry): Promise<void> {
+    for (const childWin of entry.childWindows) {
+      if (!childWin.isDestroyed()) {
+        childWin.destroy()
+      }
+    }
+    entry.childWindows.clear()
     const win = this.getWindow()
     if (win && !win.isDestroyed()) {
       win.contentView.removeChildView(entry.view)

@@ -101,7 +101,11 @@ export const timezoneOverrideSchema = z
     }
   }, 'Invalid IANA timezone (e.g. Europe/Berlin)')
 
-export const profileIdSchema = z.string().min(1).max(128)
+export const profileIdSchema = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[a-zA-Z0-9_-]+$/, 'Invalid profile ID')
 
 export const profileLabelSchema = z.string().trim().min(1, 'Label is required').max(64, 'Label is too long')
 
@@ -221,6 +225,42 @@ export const setProfileSuspendedPayloadSchema = z
 export const permissionKindSchema = z.enum(['camera', 'microphone', 'screen', 'geolocation'])
 
 export const permissionDecisionSchema = z.enum(['allow', 'deny'])
+
+export const vaultSettingsSchema = z
+  .object({
+    locale: localeSchema,
+    idleLockMinutes: z.number().int().min(0).max(240),
+    defaultNetworkRoute: networkRouteSchema,
+    notificationPrivacyMode: z.boolean().optional(),
+    autoCheckUpdates: z.boolean().optional()
+  })
+  .strict()
+
+export const accountProfileSchema = z
+  .object({
+    id: profileIdSchema,
+    platform: platformIdSchema,
+    label: profileLabelSchema,
+    partitionId: z.string().min(1).max(160).regex(/^[a-zA-Z0-9:_-]+$/),
+    telegramVariant: telegramVariantSchema.optional(),
+    networkRoute: networkRouteSchema.optional(),
+    localeOverride: localeOverrideSchema.optional(),
+    timezoneOverride: timezoneOverrideSchema.optional(),
+    permissions: z
+      .object({
+        camera: permissionDecisionSchema.optional(),
+        microphone: permissionDecisionSchema.optional(),
+        screen: permissionDecisionSchema.optional(),
+        geolocation: permissionDecisionSchema.optional()
+      })
+      .strict()
+      .optional(),
+    order: z.number().int().min(0).max(10000),
+    suspended: z.boolean(),
+    createdAt: z.number().finite(),
+    updatedAt: z.number().finite()
+  })
+  .strict()
 
 export const setProfilePermissionPayloadSchema = z
   .object({

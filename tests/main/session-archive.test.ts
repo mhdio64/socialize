@@ -164,6 +164,21 @@ describe('TempSessionStore & Strict Lock integration', () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  it('rejects unsafe profile IDs before creating or wiping temp session directories', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'socialize-safe-id-'))
+    try {
+      const store = new TempSessionStore(root)
+      await expect(store.prepareProfileDir('../escape', undefined, generateDek())).rejects.toThrow(
+        'Unsafe profile ID'
+      )
+      await expect(store.prepareProfileDir('nested/id', undefined, generateDek())).rejects.toThrow(
+        'Unsafe profile ID'
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('AutoLockController', () => {

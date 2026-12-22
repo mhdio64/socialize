@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { AccountProfile, VaultSettings } from '@shared/types'
+import { accountProfileSchema, profileIdSchema, vaultSettingsSchema } from '@shared/ipc'
 import {
   DEFAULT_KDF_PARAMS,
   type EncryptedBlob,
@@ -7,6 +8,7 @@ import {
   decryptAesGcm,
   deriveKey,
   encryptAesGcm,
+  validateKdfParams,
   zeroBuffer
 } from './crypto'
 import { decryptSessionArchive, encryptSessionArchive } from './session-archive'
@@ -53,11 +55,7 @@ function isValidBackupEnvelope(value: unknown): value is BackupEnvelope {
     typeof env.includesSessions === 'boolean' &&
     typeof env.sourcePlatform === 'string' &&
     typeof env.salt === 'string' &&
-    Boolean(env.params) &&
-    typeof env.params?.m === 'number' &&
-    typeof env.params?.t === 'number' &&
-    typeof env.params?.p === 'number' &&
-    typeof env.params?.dkLen === 'number' &&
+    validateKdfParams(env.params) &&
     Boolean(env.encrypted?.iv) &&
     Boolean(env.encrypted?.tag) &&
     Boolean(env.encrypted?.ciphertext)
@@ -151,21 +149,44 @@ export function parseAndDecryptBackup(options: {
       decryptedBytes.fill(0)
     }
 
-    if (
-      !payload ||
-      typeof payload !== 'object' ||
-      (payload as Partial<PortableBackupPayload>).version !== 1 ||
-      !Array.isArray((payload as Partial<PortableBackupPayload>).profiles) ||
-      !(payload as Partial<PortableBackupPayload>).settings
-    ) {
+    if (!payload || typeof payload !== 'object') {
       return { ok: false, reason: 'invalid_format' }
     }
 
-    const typed = payload as PortableBackupPayload
+    const rawPayload = payload as Partial<PortableBackupPayload>
+    if (rawPayload.version !== 1) {
+      return { ok: false, reason: 'invalid_format' }
+    }
+
+    const parsedSettings = vaultSettingsSchema.safeParse(rawPayload.settings)
+    if (!parsedSettings.success || !Array.isArray(rawPayload.profiles)) {
+      return { ok: false, reason: 'invalid_format' }
+    }
+
+    const validatedProfiles: AccountProfile[] = []
+    const validProfileIds = new Set<string>()
+    for (const rawProfile of rawPayload.profiles) {
+      const parsedProfile = accountProfileSchema.safeParse(rawProfile)
+      if (!parsedProfile.success || validProfileIds.has(parsedProfile.data.id)) {
+        return { ok: false, reason: 'invalid_format' }
+      }
+      validProfileIds.add(parsedProfile.data.id)
+      validatedProfiles.push(parsedProfile.data)
+    }
+
     const sessionArchives: Record<string, EncryptedBlob> = {}
-    if (typed.sessions && typeof typed.sessions === 'object') {
-      for (const [profileId, base64Archive] of Object.entries(typed.sessions)) {
-        if (typeof base64Archive !== 'string') continue
+    if (rawPayload.sessions !== undefined) {
+      if (!rawPayload.sessions || typeof rawPayload.sessions !== 'object' || Array.isArray(rawPayload.sessions)) {
+        return { ok: false, reason: 'invalid_format' }
+      }
+      for (const [profileId, base64Archive] of Object.entries(rawPayload.sessions)) {
+        if (
+          !profileIdSchema.safeParse(profileId).success ||
+          !validProfileIds.has(profileId) ||
+          typeof base64Archive !== 'string'
+        ) {
+          return { ok: false, reason: 'invalid_format' }
+        }
         const rawArchive = Buffer.from(base64Archive, 'base64')
         try {
           sessionArchives[profileId] = encryptSessionArchive(
@@ -182,8 +203,8 @@ export function parseAndDecryptBackup(options: {
     return {
       ok: true,
       data: {
-        settings: typed.settings,
-        profiles: typed.profiles,
+        settings: parsedSettings.data,
+        profiles: validatedProfiles,
         sessionArchives,
         includesSessions: parsed.includesSessions && Object.keys(sessionArchives).length > 0,
         sourcePlatform: parsed.sourcePlatform
