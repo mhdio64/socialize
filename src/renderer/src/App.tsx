@@ -43,7 +43,7 @@ import {
   type TelegramClientVariant,
   type UpdateStatus
 } from '@shared/types'
-import { COPY, getPasswordStrength } from './lib/i18n'
+import { COPY, formatUpdateProgressMeta, getPasswordStrength } from './lib/i18n'
 import appIconUrl from './assets/app-icon.png'
 import { PlatformBadge } from './components/socialize/profile-icon'
 import {
@@ -901,14 +901,24 @@ export default function App() {
                           ? t.downloadingUpdateLabel(updateStatus.percent)
                           : `${t.updateReadyLabel(updateStatus.latestVersion)} ${t.updateVaultLockNotice}`}
                     </p>
-                    {updateStatus.state === 'downloading' && (
-                      <div className="h-1.5 w-48 overflow-hidden rounded-full bg-background-primary-default">
-                        <div
-                          className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
-                          style={{ width: `${updateStatus.percent}%` }}
-                        />
-                      </div>
-                    )}
+                    {updateStatus.state === 'downloading' && (() => {
+                      const meta = formatUpdateProgressMeta(updateStatus)
+                      return (
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <div className="h-1.5 w-48 overflow-hidden rounded-full bg-background-primary-default">
+                            <div
+                              className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                              style={{ width: `${updateStatus.percent}%` }}
+                            />
+                          </div>
+                          {meta && (
+                            <bdi dir="ltr" className="text-caption-1-medium tabular-nums text-text-secondary">
+                              {meta}
+                            </bdi>
+                          )}
+                        </div>
+                      )
+                    })()}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {updateStatus.state === 'available' && (

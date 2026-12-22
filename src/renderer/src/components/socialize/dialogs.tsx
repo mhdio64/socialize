@@ -37,7 +37,7 @@ import {
   type TelegramClientVariant,
   type UpdateStatus
 } from '@shared/types'
-import { type UiCopy, localizeUpdateError } from '../../lib/i18n'
+import { type UiCopy, formatUpdateProgressMeta, localizeUpdateError } from '../../lib/i18n'
 import { PlatformBadge, PlatformIcon } from './profile-icon'
 import {
   NetworkRouteFields,
@@ -864,6 +864,26 @@ export function SecuritySettingsModal({
                     {updateStatus.canInAppInstall ? t.downloadUpdateButton : t.openReleaseButton}
                   </Button>
                 )}
+                {updateStatus.state === 'error' && updateStatus.canRetry && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="small"
+                    onClick={() => void onDownloadUpdate()}
+                  >
+                    {t.retryUpdateButton}
+                  </Button>
+                )}
+                {updateStatus.state === 'error' && updateStatus.releaseUrl && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="small"
+                    onClick={() => void onOpenUpdateRelease()}
+                  >
+                    {t.openReleaseButton}
+                  </Button>
+                )}
                 {updateStatus.state === 'downloaded' && (
                   <Button
                     type="button"
@@ -875,19 +895,27 @@ export function SecuritySettingsModal({
                   </Button>
                 )}
               </div>
-              {updateStatus.state === 'downloading' && (
-                <div className="flex flex-col gap-1">
-                  <p className="text-caption-1-medium text-text-secondary">
-                    {t.downloadingUpdateLabel(updateStatus.percent)}
-                  </p>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
-                    <div
-                      className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
-                      style={{ width: `${updateStatus.percent}%` }}
-                    />
+              {updateStatus.state === 'downloading' && (() => {
+                const meta = formatUpdateProgressMeta(updateStatus)
+                return (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-caption-1-medium text-text-secondary">
+                      <span>{t.downloadingUpdateLabel(updateStatus.percent)}</span>
+                      {meta && (
+                        <bdi dir="ltr" className="tabular-nums text-text-tertiary">
+                          {meta}
+                        </bdi>
+                      )}
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-background-tertiary-default">
+                      <div
+                        className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                        style={{ width: `${updateStatus.percent}%` }}
+                      />
+                    </div>
                   </div>
-                </div>
-              )}
+                )
+              })()}
               {updateStatus.state === 'downloaded' && (
                 <p className="text-caption-1-medium text-status-lime-text">
                   {t.updateReadyLabel(updateStatus.latestVersion)} {t.updateVaultLockNotice}

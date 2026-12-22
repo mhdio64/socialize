@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createEncryptedBackup, parseAndDecryptBackup } from '../../src/main/vault/backup'
 import { checkGitHubReleases, compareSemver } from '../../src/main/updates/update-checker'
-import { AppUpdaterCoordinator, supportsInAppInstall } from '../../src/main/updates/app-updater'
+import {
+  AppUpdaterCoordinator,
+  isTransientNetworkError,
+  supportsInAppInstall
+} from '../../src/main/updates/app-updater'
 import { VaultService, type VaultStorageAdapter } from '../../src/main/vault/vault-service'
 import { encryptSessionArchive, decryptSessionArchive } from '../../src/main/vault/session-archive'
 import { generateDek } from '../../src/main/vault/crypto'
@@ -209,8 +213,8 @@ describe('AppUpdaterCoordinator', () => {
           releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.2.0'
         }),
         download: async (onProgress) => {
-          onProgress(25)
-          onProgress(100)
+          onProgress({ percent: 25, transferred: 25_000_000, total: 100_000_000, bytesPerSecond: 1_500_000 })
+          onProgress({ percent: 100, transferred: 100_000_000, total: 100_000_000, bytesPerSecond: 1_500_000 })
         },
         quitAndInstall
       },
@@ -269,5 +273,83 @@ describe('AppUpdaterCoordinator', () => {
     expect(openExternalUrl).toHaveBeenCalledWith(
       'https://github.com/mhdio64/socialize/releases/tag/v0.2.0'
     )
+  })
+
+  it('retries automatically on transient net::ERR_NETWORK_CHANGED and exposes fallback info on exhaustion', async () => {
+    expect(isTransientNetworkError('net::ERR_NETWORK_CHANGED')).toBe(true)
+    expect(isTransientNetworkError('net::ERR_CONNECTION_RESET')).toBe(true)
+    expect(isTransientNetworkError('Invalid signature')).toBe(false)
+
+    // Succeeds on second attempt after transient drop.
+    let attempts = 0
+    const recovering = new AppUpdaterCoordinator({
+      currentVersion: '0.1.3',
+      maxDownloadRetries: 2,
+      retryDelayMs: 0,
+      driver: {
+        canInAppInstall: () => true,
+        check: async () => ({
+          currentVersion: '0.1.3',
+          latestVersion: '0.1.4',
+          updateAvailable: true,
+          releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.1.4'
+        }),
+        download: async (onProgress) => {
+          attempts += 1
+          if (attempts === 1) {
+            throw new Error('net::ERR_NETWORK_CHANGED')
+          }
+          onProgress({ percent: 100, transferred: 500, total: 500 })
+        },
+        quitAndInstall: vi.fn()
+      },
+      beforeQuitAndInstall: vi.fn(async () => undefined),
+      openExternalUrl: vi.fn(),
+      onStatusChanged: vi.fn()
+    })
+
+    await recovering.checkForUpdates()
+    const recoveredStatus = await recovering.downloadUpdate()
+    expect(attempts).toBe(2)
+    expect(recoveredStatus.state).toBe('downloaded')
+
+    // Exhausts retries and surfaces canRetry + releaseUrl, then succeeds on manual retry.
+    let failAttempts = 0
+    const failing = new AppUpdaterCoordinator({
+      currentVersion: '0.1.3',
+      maxDownloadRetries: 1,
+      retryDelayMs: 0,
+      driver: {
+        canInAppInstall: () => true,
+        check: async () => ({
+          currentVersion: '0.1.3',
+          latestVersion: '0.1.4',
+          updateAvailable: true,
+          releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.1.4'
+        }),
+        download: async () => {
+          failAttempts += 1
+          if (failAttempts <= 2) {
+            throw new Error('net::ERR_NETWORK_CHANGED')
+          }
+        },
+        quitAndInstall: vi.fn()
+      },
+      beforeQuitAndInstall: vi.fn(async () => undefined),
+      openExternalUrl: vi.fn(),
+      onStatusChanged: vi.fn()
+    })
+
+    await failing.checkForUpdates()
+    const errStatus = await failing.downloadUpdate()
+    expect(failAttempts).toBe(2)
+    expect(errStatus).toMatchObject({
+      state: 'error',
+      canRetry: true,
+      releaseUrl: 'https://github.com/mhdio64/socialize/releases/tag/v0.1.4'
+    })
+    const manualRetry = await failing.downloadUpdate()
+    expect(failAttempts).toBe(3)
+    expect(manualRetry.state).toBe('downloaded')
   })
 })

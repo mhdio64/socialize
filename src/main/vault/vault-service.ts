@@ -339,6 +339,10 @@ export class VaultService {
     return this.payload.settings.autoCheckUpdates !== false
   }
 
+  getDefaultNetworkRoute(): NetworkRoute {
+    return this.payload?.settings.defaultNetworkRoute ?? DEFAULT_NETWORK_ROUTE
+  }
+
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
     await this.refreshQuickUnlockFlags()

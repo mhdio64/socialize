@@ -56,6 +56,13 @@ export interface UpdateCheckResult {
   error?: string
 }
 
+export interface UpdateProgressInfo {
+  percent: number
+  transferred?: number
+  total?: number
+  bytesPerSecond?: number
+}
+
 export type UpdateStatus =
   | { state: 'idle'; currentVersion: string }
   | { state: 'checking'; currentVersion: string }
@@ -72,13 +79,22 @@ export type UpdateStatus =
       currentVersion: string
       latestVersion: string
       percent: number
+      transferred?: number
+      total?: number
+      bytesPerSecond?: number
     }
   | {
       state: 'downloaded'
       currentVersion: string
       latestVersion: string
     }
-  | { state: 'error'; currentVersion: string; message: string }
+  | {
+      state: 'error'
+      currentVersion: string
+      message: string
+      releaseUrl?: string
+      canRetry?: boolean
+    }
 
 export type VaultStatus =
   | 'uninitialized'

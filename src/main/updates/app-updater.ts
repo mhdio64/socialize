@@ -1,9 +1,9 @@
-import type { UpdateCheckResult, UpdateStatus } from '@shared/types'
+import type { UpdateCheckResult, UpdateProgressInfo, UpdateStatus } from '@shared/types'
 import { compareSemver } from './update-checker'
 
 export interface UpdaterDriver {
   check: () => Promise<UpdateCheckResult>
-  download: (onProgress: (percent: number) => void) => Promise<void>
+  download: (onProgress: (progress: UpdateProgressInfo) => void) => Promise<void>
   quitAndInstall: () => void
   canInAppInstall: () => boolean
 }
@@ -15,6 +15,19 @@ export interface AppUpdaterCoordinatorOptions {
   beforeQuitAndInstall: () => Promise<void>
   openExternalUrl: (url: string) => Promise<void> | void
   onStatusChanged: (status: UpdateStatus) => void
+  maxDownloadRetries?: number
+  retryDelayMs?: number
+}
+
+const TRANSIENT_NETWORK_PATTERN =
+  /ERR_NETWORK_CHANGED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_CONNECTION_ABORTED|ERR_TIMED_OUT|ERR_INTERNET_DISCONNECTED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed/i
+
+export function isTransientNetworkError(message: string): boolean {
+  return TRANSIENT_NETWORK_PATTERN.test(message)
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**
@@ -28,6 +41,8 @@ export class AppUpdaterCoordinator {
   private readonly beforeQuitAndInstall: () => Promise<void>
   private readonly openExternalUrl: (url: string) => Promise<void> | void
   private readonly onStatusChanged: (status: UpdateStatus) => void
+  private readonly maxDownloadRetries: number
+  private readonly retryDelayMs: number
 
   private status: UpdateStatus
   private latestReleaseUrl: string
@@ -40,6 +55,8 @@ export class AppUpdaterCoordinator {
     this.beforeQuitAndInstall = options.beforeQuitAndInstall
     this.openExternalUrl = options.openExternalUrl
     this.onStatusChanged = options.onStatusChanged
+    this.maxDownloadRetries = options.maxDownloadRetries ?? 2
+    this.retryDelayMs = options.retryDelayMs ?? 1500
 
     this.status = { state: 'idle', currentVersion: this.currentVersion }
     this.latestReleaseUrl = `https://github.com/${this.repo}/releases`
@@ -72,7 +89,9 @@ export class AppUpdaterCoordinator {
       this.setStatus({
         state: 'error',
         currentVersion: this.currentVersion,
-        message: result.error
+        message: result.error,
+        releaseUrl: this.latestReleaseUrl,
+        canRetry: false
       })
       return result
     }
@@ -107,7 +126,10 @@ export class AppUpdaterCoordinator {
   }
 
   async downloadUpdate(): Promise<UpdateStatus> {
-    if (this.status.state !== 'available' || !this.latestVersion) {
+    const canStart =
+      (this.status.state === 'available' || this.status.state === 'error') &&
+      Boolean(this.latestVersion)
+    if (!canStart || !this.latestVersion) {
       return this.status
     }
     if (!this.driver.canInAppInstall()) {
@@ -123,28 +145,51 @@ export class AppUpdaterCoordinator {
       percent: 0
     })
 
-    try {
-      await this.driver.download((rawPercent) => {
-        const clamped = Math.max(0, Math.min(100, Math.round(rawPercent)))
-        this.setStatus({
-          state: 'downloading',
-          currentVersion: this.currentVersion,
-          latestVersion: targetVersion,
-          percent: clamped
+    let lastError = 'Failed to download update'
+    for (let attempt = 0; attempt <= this.maxDownloadRetries; attempt += 1) {
+      try {
+        await this.driver.download((progress) => {
+          const clamped = Math.max(0, Math.min(100, Math.round(progress.percent)))
+          this.setStatus({
+            state: 'downloading',
+            currentVersion: this.currentVersion,
+            latestVersion: targetVersion,
+            percent: clamped,
+            ...(progress.transferred !== undefined ? { transferred: progress.transferred } : {}),
+            ...(progress.total !== undefined ? { total: progress.total } : {}),
+            ...(progress.bytesPerSecond !== undefined
+              ? { bytesPerSecond: progress.bytesPerSecond }
+              : {})
+          })
         })
-      })
-      return this.setStatus({
-        state: 'downloaded',
-        currentVersion: this.currentVersion,
-        latestVersion: targetVersion
-      })
-    } catch (error) {
-      return this.setStatus({
-        state: 'error',
-        currentVersion: this.currentVersion,
-        message: error instanceof Error ? error.message : 'Failed to download update'
-      })
+        return this.setStatus({
+          state: 'downloaded',
+          currentVersion: this.currentVersion,
+          latestVersion: targetVersion
+        })
+      } catch (error) {
+        lastError = error instanceof Error ? error.message : 'Failed to download update'
+        if (attempt < this.maxDownloadRetries && isTransientNetworkError(lastError)) {
+          this.setStatus({
+            state: 'downloading',
+            currentVersion: this.currentVersion,
+            latestVersion: targetVersion,
+            percent: 0
+          })
+          await wait(this.retryDelayMs * (attempt + 1))
+          continue
+        }
+        break
+      }
     }
+
+    return this.setStatus({
+      state: 'error',
+      currentVersion: this.currentVersion,
+      message: lastError,
+      releaseUrl: this.latestReleaseUrl,
+      canRetry: true
+    })
   }
 
   async installUpdate(): Promise<void> {

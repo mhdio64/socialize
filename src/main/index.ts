@@ -184,7 +184,10 @@ if (!gotSingleInstanceLock) {
     appUpdater = new AppUpdaterCoordinator({
       currentVersion: app.getVersion(),
       repo: 'mhdio64/socialize',
-      driver: createElectronUpdaterDriver('mhdio64/socialize'),
+      driver: createElectronUpdaterDriver({
+        repo: 'mhdio64/socialize',
+        getNetworkRoute: () => vaultService?.getDefaultNetworkRoute() ?? { mode: 'system' }
+      }),
       beforeQuitAndInstall: async () => {
         isQuitting = true
         autoLock?.stop()

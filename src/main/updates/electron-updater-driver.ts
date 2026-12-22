@@ -1,10 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app } from 'electron'
+import { app, session } from 'electron'
 import { autoUpdater } from 'electron-updater'
-import type { UpdateCheckResult } from '@shared/types'
+import type { NetworkRoute, UpdateCheckResult } from '@shared/types'
+import { buildElectronProxyConfig, isMatchingProxyAuth } from '../network/network-route'
 import { checkGitHubReleases } from './update-checker'
 import { supportsInAppInstall, type UpdaterDriver } from './app-updater'
+
+// Matches electron-updater's internal NET_SESSION_NAME partition so our global
+// Network Route proxy applies to update checks and downloads cleanly.
+const UPDATER_SESSION_PARTITION = 'electron-updater'
 
 function detectLinuxPackageType(): string | null {
   if (process.platform !== 'linux') return null
@@ -17,11 +22,45 @@ function detectLinuxPackageType(): string | null {
   }
 }
 
-export function createElectronUpdaterDriver(repo = 'mhdio64/socialize'): UpdaterDriver {
+export interface ElectronUpdaterDriverOptions {
+  repo?: string
+  getNetworkRoute?: () => NetworkRoute
+}
+
+export function createElectronUpdaterDriver(
+  repoOrOptions: string | ElectronUpdaterDriverOptions = 'mhdio64/socialize'
+): UpdaterDriver {
+  const options =
+    typeof repoOrOptions === 'string' ? { repo: repoOrOptions } : repoOrOptions
+  const repo = options.repo ?? 'mhdio64/socialize'
+  const getNetworkRoute = options.getNetworkRoute ?? (() => ({ mode: 'system' as const }))
+
   // Never download or install executables silently without explicit user action.
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.allowDowngrade = false
+
+  // Handle proxy auth only for non-WebContents requests (updater net.request).
+  app.on('login', (event, webContents, _request, authInfo, callback) => {
+    if (webContents) return
+    const route = getNetworkRoute()
+    if (
+      authInfo.isProxy &&
+      route.mode === 'proxy' &&
+      route.username &&
+      isMatchingProxyAuth(route, authInfo.host, authInfo.port)
+    ) {
+      event.preventDefault()
+      callback(route.username, route.password ?? '')
+    }
+  })
+
+  const configureUpdaterSession = async () => {
+    const updaterSession = session.fromPartition(UPDATER_SESSION_PARTITION, { cache: false })
+    const route = getNetworkRoute()
+    await updaterSession.setProxy(buildElectronProxyConfig(route))
+    return updaterSession
+  }
 
   const canInstall = () =>
     supportsInAppInstall({
@@ -34,16 +73,29 @@ export function createElectronUpdaterDriver(repo = 'mhdio64/socialize'): Updater
   return {
     canInAppInstall: canInstall,
     check: async (): Promise<UpdateCheckResult> => {
-      // Use GitHub Releases API directly for update alerts so unpackaged/dev and
-      // .deb builds also receive accurate notifications with zero extra overhead.
+      const updaterSession = await configureUpdaterSession()
+      // Use GitHub Releases API directly via the proxy-aware updater session so
+      // update alerts respect the user's configured default Network Route.
       return checkGitHubReleases({
         currentVersion: app.getVersion(),
-        repo
+        repo,
+        fetchFn: (url, init) => updaterSession.fetch(url, init)
       })
     },
     download: async (onProgress) => {
-      const progressListener = (info: { percent: number }) => {
-        onProgress(info.percent)
+      await configureUpdaterSession()
+      const progressListener = (info: {
+        percent: number
+        transferred?: number
+        total?: number
+        bytesPerSecond?: number
+      }) => {
+        onProgress({
+          percent: info.percent,
+          transferred: info.transferred,
+          total: info.total,
+          bytesPerSecond: info.bytesPerSecond
+        })
       }
       autoUpdater.on('download-progress', progressListener)
       try {

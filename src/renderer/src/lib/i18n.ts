@@ -57,6 +57,7 @@ export interface UiCopy {
   autoCheckUpdatesToggle: string
   downloadUpdateButton: string
   openReleaseButton: string
+  retryUpdateButton: string
   downloadingUpdateLabel: (percent: number) => string
   updateReadyLabel: (version: string) => string
   restartAndInstallButton: string
@@ -65,6 +66,8 @@ export interface UiCopy {
   updateNoReleaseYet: string
   updateCheckFailed: (status: string) => string
   updateNetworkError: string
+  updateNetworkChanged: string
+  updateProxyFailed: string
   unlocking: string
   lockNowButton: string
   showPassword: string
@@ -246,6 +249,7 @@ export const COPY: Record<Locale, UiCopy> = {
     autoCheckUpdatesToggle: 'بررسی خودکار و هشدار آپدیت جدید هنگام اجرای برنامه',
     downloadUpdateButton: 'دانلود و آپدیت',
     openReleaseButton: 'دریافت از GitHub',
+    retryUpdateButton: 'تلاش مجدد',
     downloadingUpdateLabel: (percent) => `در حال دانلود آپدیت... ${percent}%`,
     updateReadyLabel: (version) => `نسخه ${version} آماده نصب است.`,
     restartAndInstallButton: 'راه‌اندازی مجدد و نصب',
@@ -254,6 +258,10 @@ export const COPY: Record<Locale, UiCopy> = {
     updateNoReleaseYet: 'هنوز نسخه منتشرشده‌ای در GitHub یافت نشد.',
     updateCheckFailed: (status) => `بررسی آپدیت ناموفق بود (${status}).`,
     updateNetworkError: 'خطای شبکه هنگام بررسی آپدیت. اتصال اینترنت را بررسی کنید.',
+    updateNetworkChanged:
+      'اتصال شبکه حین دانلود تغییر کرد یا قطع شد. دوباره تلاش کنید یا از GitHub دانلود کنید.',
+    updateProxyFailed:
+      'اتصال به پروکسی پیش‌فرض برنامه ناموفق بود. تنظیمات شبکه یا اتصال VPN را بررسی کنید.',
     unlocking: 'در حال بررسی...',
     lockNowButton: 'قفل کردن',
     showPassword: 'نمایش رمز',
@@ -459,6 +467,7 @@ export const COPY: Record<Locale, UiCopy> = {
     autoCheckUpdatesToggle: 'Automatically check & alert when a new update is available',
     downloadUpdateButton: 'Download & Update',
     openReleaseButton: 'Download from GitHub',
+    retryUpdateButton: 'Retry',
     downloadingUpdateLabel: (percent) => `Downloading update... ${percent}%`,
     updateReadyLabel: (version) => `Version ${version} is ready to install.`,
     restartAndInstallButton: 'Restart & Install',
@@ -467,6 +476,10 @@ export const COPY: Record<Locale, UiCopy> = {
     updateNoReleaseYet: 'No published release found yet.',
     updateCheckFailed: (status) => `Release check failed (${status}).`,
     updateNetworkError: 'Network error while checking for updates.',
+    updateNetworkChanged:
+      'Network connection changed during download. Retry or download from GitHub.',
+    updateProxyFailed:
+      'Could not connect through the configured default proxy. Check Network settings.',
     unlocking: 'Verifying...',
     lockNowButton: 'Lock Vault',
     showPassword: 'Show password',
@@ -611,10 +624,50 @@ export const COPY: Record<Locale, UiCopy> = {
   }
 }
 
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  }
+  if (bytes >= 1024) {
+    return `${Math.round(bytes / 1024)} KB`
+  }
+  return `${Math.round(bytes)} B`
+}
+
+export function formatUpdateProgressMeta(progress: {
+  transferred?: number
+  total?: number
+  bytesPerSecond?: number
+}): string | null {
+  const parts: string[] = []
+  if (
+    progress.transferred !== undefined &&
+    progress.total !== undefined &&
+    progress.total > 0
+  ) {
+    parts.push(`${formatBytes(progress.transferred)} / ${formatBytes(progress.total)}`)
+  }
+  if (progress.bytesPerSecond !== undefined && progress.bytesPerSecond > 0) {
+    parts.push(`${formatBytes(progress.bytesPerSecond)}/s`)
+  }
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 export function localizeUpdateError(message: string, t: UiCopy): string {
   const normalized = message.trim()
   if (/no published release found/i.test(normalized)) {
     return t.updateNoReleaseYet
+  }
+  if (
+    /ERR_NETWORK_CHANGED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_CONNECTION_ABORTED|ERR_TIMED_OUT|ERR_INTERNET_DISCONNECTED/i.test(
+      normalized
+    )
+  ) {
+    return t.updateNetworkChanged
+  }
+  if (/ERR_PROXY_CONNECTION_FAILED|ERR_TUNNEL_CONNECTION_FAILED|ERR_SOCKS_CONNECTION_FAILED/i.test(normalized)) {
+    return t.updateProxyFailed
   }
   const statusMatch = /^Release check failed \((\d+)\)$/i.exec(normalized)
   if (statusMatch) {
