@@ -111,6 +111,7 @@ export interface SocializeBridge {
   ) => Promise<SocializeResult<AppStateSnapshot>>
   wipeVault: (confirmation: 'WIPE') => Promise<SocializeResult<AppStateSnapshot>>
   setLocale: (locale: Locale) => Promise<SocializeResult<AppStateSnapshot>>
+  updateSettings: (settings: Partial<VaultSettings>) => Promise<SocializeResult<AppStateSnapshot>>
   createProfile: (input: CreateProfileInput) => Promise<SocializeResult<AppStateSnapshot>>
   updateProfile: (input: UpdateProfileInput) => Promise<SocializeResult<AppStateSnapshot>>
   reorderProfiles: (orderedIds: string[]) => Promise<SocializeResult<AppStateSnapshot>>
@@ -118,4 +119,5 @@ export interface SocializeBridge {
   setProfileSuspended: (id: string, suspended: boolean) => Promise<SocializeResult<AppStateSnapshot>>
   deleteProfile: (id: string) => Promise<SocializeResult<AppStateSnapshot>>
   setViewBounds: (bounds: ViewBounds) => Promise<SocializeResult<null>>
+  onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void
 }

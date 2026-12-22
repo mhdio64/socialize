@@ -13,6 +13,7 @@ import {
   setupVaultPayloadSchema,
   unlockVaultPayloadSchema,
   updateProfilePayloadSchema,
+  updateSettingsPayloadSchema,
   viewBoundsPayloadSchema,
   wipeVaultPayloadSchema
 } from '@shared/ipc'
@@ -101,6 +102,13 @@ export async function dispatchIpcRequest(
           return validationError(parsed.error.issues[0]?.message ?? 'Invalid locale payload')
         }
         return await service.setLocale(parsed.data.locale)
+      }
+      case IPC_CHANNELS.UPDATE_SETTINGS: {
+        const parsed = updateSettingsPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError(parsed.error.issues[0]?.message ?? 'Invalid settings payload')
+        }
+        return await service.updateSettings(parsed.data)
       }
       case IPC_CHANNELS.CREATE_PROFILE: {
         const parsed = createProfilePayloadSchema.safeParse(rawPayload)

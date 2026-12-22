@@ -113,10 +113,52 @@ export default function App() {
         setErrorCode(res.error.code)
       }
     })
+    const unsubscribe = window.socialize.onStateChanged((nextSnapshot) => {
+      if (!active) return
+      if (nextSnapshot.status === 'locked' || nextSnapshot.status === 'uninitialized') {
+        setAddModalOpen(false)
+        setEditingProfile(null)
+        setDeletingProfile(null)
+        setSettingsOpen(false)
+        setWipeOpen(false)
+        setLockMode('unlock')
+      }
+      setSnapshot(nextSnapshot)
+    })
     return () => {
       active = false
+      unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (snapshot?.status !== 'unlocked') return
+      const isModifier = event.ctrlKey || event.metaKey
+      if (isModifier && event.shiftKey && event.key.toLowerCase() === 'l') {
+        event.preventDefault()
+        void window.socialize.lockVault().then((res) => {
+          if (res.ok) {
+            setAddModalOpen(false)
+            setEditingProfile(null)
+            setDeletingProfile(null)
+            setSettingsOpen(false)
+            setWipeOpen(false)
+            setLockMode('unlock')
+            setPassword('')
+            setConfirmPassword('')
+            setRecoveryInput('')
+            setShowPassword(false)
+            setErrorCode(null)
+            setInlineError(null)
+            setSnapshot(res.data)
+          }
+        })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [snapshot?.status])
 
   const syncViewBounds = useCallback(() => {
     const isVisible =
@@ -308,6 +350,13 @@ export default function App() {
       return null
     }
     return res.error.code
+  }
+
+  const handleUpdateIdleLock = async (idleLockMinutes: number) => {
+    const res = await window.socialize.updateSettings({ idleLockMinutes })
+    if (res.ok) {
+      setSnapshot(res.data)
+    }
   }
 
   const handleWipeVault = async () => {
@@ -717,7 +766,9 @@ export default function App() {
             <SecuritySettingsModal
               isOpen={settingsOpen}
               onOpenChange={setSettingsOpen}
+              idleLockMinutes={snapshot.settings?.idleLockMinutes ?? 15}
               t={t}
+              onUpdateIdleLock={handleUpdateIdleLock}
               onChangePassword={handleChangePassword}
               onOpenWipe={() => setWipeOpen(true)}
             />

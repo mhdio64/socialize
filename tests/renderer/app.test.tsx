@@ -95,7 +95,22 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
         ...state,
         locale,
         ...(state.status === 'unlocked'
-          ? { settings: { locale, idleLockMinutes: 15 } }
+          ? { settings: { locale, idleLockMinutes: state.settings?.idleLockMinutes ?? 15 } }
+          : {})
+      }
+      return { ok: true as const, data: state }
+    }),
+    updateSettings: vi.fn(async (patch) => {
+      state = {
+        ...state,
+        ...(patch.locale ? { locale: patch.locale } : {}),
+        ...(state.status === 'unlocked'
+          ? {
+              settings: {
+                locale: patch.locale ?? state.settings?.locale ?? state.locale,
+                idleLockMinutes: patch.idleLockMinutes ?? state.settings?.idleLockMinutes ?? 15
+              }
+            }
           : {})
       }
       return { ok: true as const, data: state }
@@ -159,7 +174,8 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
       }
       return { ok: true as const, data: state }
     }),
-    setViewBounds: vi.fn(async () => ({ ok: true as const, data: null }))
+    setViewBounds: vi.fn(async () => ({ ok: true as const, data: null })),
+    onStateChanged: vi.fn(() => () => undefined)
   }
 }
 
@@ -272,5 +288,22 @@ describe('App shell flows', () => {
     await user.click(confirmWipeBtn)
 
     expect(await screen.findByText('Create your encrypted Vault')).toBeInTheDocument()
+  })
+
+  it('locks immediately on Ctrl+Shift+L keyboard shortcut', async () => {
+    const user = userEvent.setup()
+    window.socialize = createMockBridge({
+      status: 'unlocked',
+      locale: 'en',
+      settings: { locale: 'en', idleLockMinutes: 15 },
+      profiles: [],
+      activeProfileId: null
+    })
+
+    render(<App />)
+
+    expect(await screen.findByText('Add or select an Account Profile')).toBeInTheDocument()
+    await user.keyboard('{Control>}{Shift>}l{/Shift}{/Control}')
+    expect(await screen.findByText('Vault is locked')).toBeInTheDocument()
   })
 })

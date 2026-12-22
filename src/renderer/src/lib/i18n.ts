@@ -51,6 +51,10 @@ export interface UiCopy {
   settingsButton: string
   settingsTitle: string
   settingsDescription: string
+  autoLockHeading: string
+  autoLockLabel: string
+  autoLockDisabled: string
+  autoLockMinutesOption: (minutes: number) => string
   changePasswordHeading: string
   currentPasswordLabel: string
   changePasswordButton: string
@@ -158,6 +162,10 @@ export const COPY: Record<Locale, UiCopy> = {
     settingsButton: 'تنظیمات',
     settingsTitle: 'تنظیمات امنیت و Vault',
     settingsDescription: 'تغییر Master Password یا پاکسازی کامل Vault لوکال.',
+    autoLockHeading: 'قفل خودکار (Strict Lock)',
+    autoLockLabel: 'مدت بی‌کاری تا قفل خودکار',
+    autoLockDisabled: 'غیرفعال',
+    autoLockMinutesOption: (minutes) => `${minutes} دقیقه`,
     changePasswordHeading: 'تغییر Master Password',
     currentPasswordLabel: 'Master Password فعلی',
     changePasswordButton: 'به‌روزرسانی رمز عبور',
@@ -276,6 +284,10 @@ export const COPY: Record<Locale, UiCopy> = {
     settingsButton: 'Settings',
     settingsTitle: 'Vault & Security Settings',
     settingsDescription: 'Change your Master Password or permanently wipe the local Vault.',
+    autoLockHeading: 'Auto-Lock (Strict Lock)',
+    autoLockLabel: 'Lock automatically after inactivity',
+    autoLockDisabled: 'Disabled',
+    autoLockMinutesOption: (minutes) => `${minutes} min`,
     changePasswordHeading: 'Change Master Password',
     currentPasswordLabel: 'Current Master Password',
     changePasswordButton: 'Update Password',

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { IPC_CHANNELS } from '@shared/ipc'
+import { IPC_CHANNELS, IPC_EVENTS } from '@shared/ipc'
 import type {
   AppStateSnapshot,
   CreateProfileInput,
@@ -8,6 +8,7 @@ import type {
   SocializeBridge,
   SocializeResult,
   UpdateProfileInput,
+  VaultSettings,
   ViewBounds
 } from '@shared/types'
 
@@ -46,6 +47,10 @@ const bridge: SocializeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.SET_LOCALE, { locale }) as Promise<
       SocializeResult<AppStateSnapshot>
     >,
+  updateSettings: (settings: Partial<VaultSettings>) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SETTINGS, settings) as Promise<
+      SocializeResult<AppStateSnapshot>
+    >,
   createProfile: (input: CreateProfileInput) =>
     ipcRenderer.invoke(IPC_CHANNELS.CREATE_PROFILE, input) as Promise<
       SocializeResult<AppStateSnapshot>
@@ -71,7 +76,16 @@ const bridge: SocializeBridge = {
       SocializeResult<AppStateSnapshot>
     >,
   setViewBounds: (bounds: ViewBounds) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SET_VIEW_BOUNDS, bounds) as Promise<SocializeResult<null>>
+    ipcRenderer.invoke(IPC_CHANNELS.SET_VIEW_BOUNDS, bounds) as Promise<SocializeResult<null>>,
+  onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, snapshot: AppStateSnapshot) => {
+      listener(snapshot)
+    }
+    ipcRenderer.on(IPC_EVENTS.STATE_CHANGED, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_EVENTS.STATE_CHANGED, handler)
+    }
+  }
 }
 
 contextBridge.exposeInMainWorld('socialize', bridge)

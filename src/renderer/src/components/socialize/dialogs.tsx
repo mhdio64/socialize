@@ -242,15 +242,21 @@ export function WipeVaultDialog({
 interface SecuritySettingsModalProps {
   isOpen: boolean
   onOpenChange: (open: boolean) => void
+  idleLockMinutes: number
   t: UiCopy
+  onUpdateIdleLock: (minutes: number) => Promise<void>
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<AppErrorCode | null>
   onOpenWipe: () => void
 }
 
+const IDLE_LOCK_OPTIONS = [1, 5, 15, 30, 60, 0] as const
+
 export function SecuritySettingsModal({
   isOpen,
   onOpenChange,
+  idleLockMinutes,
   t,
+  onUpdateIdleLock,
   onChangePassword,
   onOpenWipe
 }: SecuritySettingsModalProps) {
@@ -309,6 +315,32 @@ export function SecuritySettingsModal({
         closeLabel={t.closeLabel}
       />
       <ModalBody className="flex flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <p className="text-body-medium text-text-primary">{t.autoLockHeading}</p>
+          <Select
+            label={t.autoLockLabel}
+            selectedKey={String(idleLockMinutes)}
+            onSelectionChange={(key) => {
+              const parsed = Number(key)
+              if (Number.isFinite(parsed)) {
+                void onUpdateIdleLock(parsed)
+              }
+            }}
+          >
+            {IDLE_LOCK_OPTIONS.map((minutes) => {
+              const label =
+                minutes === 0 ? t.autoLockDisabled : t.autoLockMinutesOption(minutes)
+              return (
+                <SelectItem key={minutes} id={String(minutes)} textValue={label}>
+                  {label}
+                </SelectItem>
+              )
+            })}
+          </Select>
+        </div>
+
+        <Divider />
+
         <form onSubmit={handleSubmit} className="flex flex-col gap-3" noValidate>
           <p className="text-body-medium text-text-primary">{t.changePasswordHeading}</p>
 

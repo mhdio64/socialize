@@ -1,12 +1,30 @@
 import { join } from 'node:path'
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, powerMonitor } from 'electron'
+import { IPC_EVENTS } from '@shared/ipc'
+import type { AppStateSnapshot } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
+import { TempSessionStore } from './vault/temp-session-store'
 import { ElectronProfileViewHost } from './browser/profile-view-host'
+import { AutoLockController } from './security/auto-lock'
 import { VaultService } from './vault/vault-service'
 import { registerIpcHandlers } from './ipc/register-ipc'
 
 let mainWindow: BrowserWindow | null = null
 let vaultService: VaultService | null = null
+let autoLock: AutoLockController | null = null
+let isQuitting = false
+
+function broadcastState(snapshot: AppStateSnapshot): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_EVENTS.STATE_CHANGED, snapshot)
+  }
+}
+
+function isManualLockShortcut(input: Electron.Input): boolean {
+  if (input.type !== 'keyDown') return false
+  const hasPrimaryModifier = process.platform === 'darwin' ? input.meta : input.control
+  return hasPrimaryModifier && input.shift && input.key.toLowerCase() === 'l'
+}
 
 function createMainWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -35,6 +53,13 @@ function createMainWindow(): BrowserWindow {
     event.preventDefault()
   })
 
+  win.webContents.on('before-input-event', (event, input) => {
+    if (isManualLockShortcut(input)) {
+      event.preventDefault()
+      void autoLock?.trigger('manual')
+    }
+  })
+
   win.once('ready-to-show', () => {
     win.show()
   })
@@ -61,12 +86,42 @@ if (!gotSingleInstanceLock) {
     }
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const vaultDir = join(app.getPath('userData'), 'vault')
-    const viewHost = new ElectronProfileViewHost(() => mainWindow, app.getName())
+    const sessionStore = new TempSessionStore()
+    const viewHost = new ElectronProfileViewHost({
+      getWindow: () => mainWindow,
+      appName: app.getName(),
+      onManualLockShortcut: () => {
+        void autoLock?.trigger('manual')
+      }
+    })
+
     vaultService = new VaultService({
       storage: new FileVaultStorage(vaultDir),
-      viewHost
+      viewHost,
+      sessionStore,
+      onStateChanged: broadcastState
+    })
+
+    // Sweep orphaned temporary session directories before any unlock attempt.
+    await vaultService.initialize()
+
+    autoLock = new AutoLockController({
+      getIdleSeconds: () => powerMonitor.getSystemIdleTime(),
+      getIdleTimeoutMinutes: () => vaultService?.getIdleTimeoutMinutes() ?? 0,
+      isUnlocked: () => vaultService?.isUnlocked() ?? false,
+      onLock: async () => {
+        await vaultService?.lockVault()
+      }
+    })
+    autoLock.start()
+
+    powerMonitor.on('suspend', () => {
+      void autoLock?.trigger('sleep')
+    })
+    powerMonitor.on('lock-screen', () => {
+      void autoLock?.trigger('sleep')
     })
 
     registerIpcHandlers(vaultService)
@@ -79,9 +134,15 @@ if (!gotSingleInstanceLock) {
     })
   })
 
-  app.on('before-quit', () => {
-    if (vaultService) {
-      void vaultService.lockVault()
+  app.on('before-quit', (event) => {
+    if (isQuitting) return
+    isQuitting = true
+    autoLock?.stop()
+    if (vaultService?.isUnlocked()) {
+      event.preventDefault()
+      void vaultService.lockVault().finally(() => {
+        app.quit()
+      })
     }
   })
 

@@ -10,6 +10,7 @@ export const IPC_CHANNELS = {
   CHANGE_MASTER_PASSWORD: 'socialize:change-master-password',
   WIPE_VAULT: 'socialize:wipe-vault',
   SET_LOCALE: 'socialize:set-locale',
+  UPDATE_SETTINGS: 'socialize:update-settings',
   CREATE_PROFILE: 'socialize:create-profile',
   UPDATE_PROFILE: 'socialize:update-profile',
   REORDER_PROFILES: 'socialize:reorder-profiles',
@@ -93,9 +94,20 @@ export const wipeVaultPayloadSchema = z
   })
   .strict()
 
+export const IPC_EVENTS = {
+  STATE_CHANGED: 'socialize:state-changed'
+} as const
+
 export const setLocalePayloadSchema = z
   .object({
     locale: localeSchema
+  })
+  .strict()
+
+export const updateSettingsPayloadSchema = z
+  .object({
+    locale: localeSchema.optional(),
+    idleLockMinutes: z.number().int().min(0).max(240).optional()
   })
   .strict()
 

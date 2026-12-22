@@ -19,6 +19,7 @@ import {
   AAD_PAYLOAD,
   AAD_RECOVERY_SLOT,
   DEFAULT_KDF_PARAMS,
+  type EncryptedBlob,
   type KdfParams,
   type VaultEnvelope,
   decryptAesGcm,
@@ -30,6 +31,7 @@ import {
   wrapDekInSlot,
   zeroBuffer
 } from './crypto'
+import type { SessionArchiveAdapter } from './temp-session-store'
 
 export interface VaultStorageAdapter {
   vaultExists: () => Promise<boolean>
@@ -44,15 +46,17 @@ export interface VaultPayload {
   version: 1
   settings: VaultSettings
   profiles: AccountProfile[]
-  sessionArchives: Record<string, string>
+  sessionArchives: Record<string, EncryptedBlob>
 }
 
 export interface VaultServiceOptions {
   storage: VaultStorageAdapter
   viewHost?: ProfileViewHostAdapter
+  sessionStore?: SessionArchiveAdapter
   clock?: () => number
   kdfParams?: KdfParams
   idGenerator?: () => string
+  onStateChanged?: (snapshot: AppStateSnapshot) => void
 }
 
 const DEFAULT_LOCALE: Locale = 'fa'
@@ -104,14 +108,16 @@ function err<T>(
 
 /**
  * Primary main-process application seam for Vault lifecycle, credentials,
- * Account Profile CRUD, and embedded view coordination.
+ * Strict Lock, Encrypted Session Archives, Account Profile CRUD, and view coordination.
  */
 export class VaultService {
   private readonly storage: VaultStorageAdapter
   private readonly viewHost: ProfileViewHostAdapter | null
+  private readonly sessionStore: SessionArchiveAdapter | null
   private readonly clock: () => number
   private readonly kdfParams: KdfParams
   private readonly idGenerator: () => string
+  private readonly onStateChanged?: (snapshot: AppStateSnapshot) => void
 
   private cachedLocale: Locale = DEFAULT_LOCALE
   private localeLoaded = false
@@ -125,9 +131,17 @@ export class VaultService {
   constructor(options: VaultServiceOptions) {
     this.storage = options.storage
     this.viewHost = options.viewHost ?? null
+    this.sessionStore = options.sessionStore ?? null
     this.clock = options.clock ?? (() => Date.now())
     this.kdfParams = options.kdfParams ?? DEFAULT_KDF_PARAMS
     this.idGenerator = options.idGenerator ?? (() => randomUUID())
+    this.onStateChanged = options.onStateChanged
+  }
+
+  /** Cleans orphaned temporary session directories left after a crash or power loss. */
+  async initialize(): Promise<void> {
+    await this.ensureLocaleLoaded()
+    await this.sessionStore?.sweepOrphanedDirs()
   }
 
   private async ensureLocaleLoaded(): Promise<Locale> {
@@ -158,6 +172,10 @@ export class VaultService {
     }
     // Never leak Vault settings or Account Profile metadata while locked.
     return { status: 'locked', locale: this.cachedLocale }
+  }
+
+  private emitState(snapshot: AppStateSnapshot): void {
+    this.onStateChanged?.(snapshot)
   }
 
   private async loadValidatedEnvelope(): Promise<SocializeResult<VaultEnvelope>> {
@@ -200,7 +218,17 @@ export class VaultService {
   }
 
   private requireUnlocked(): boolean {
-    return this.dek !== null && this.envelope !== null && this.payload !== null && !this.awaitingRecoveryConfirmation
+    return (
+      this.dek !== null &&
+      this.envelope !== null &&
+      this.payload !== null &&
+      !this.awaitingRecoveryConfirmation
+    )
+  }
+
+  getIdleTimeoutMinutes(): number {
+    if (!this.requireUnlocked() || !this.payload) return 0
+    return this.payload.settings.idleLockMinutes
   }
 
   async getState(): Promise<SocializeResult<AppStateSnapshot>> {
@@ -260,10 +288,8 @@ export class VaultService {
       this.payload = initialPayload
       this.awaitingRecoveryConfirmation = true
 
-      return ok({
-        recoveryKey,
-        state: this.buildSnapshot(true)
-      })
+      const state = this.buildSnapshot(true)
+      return ok({ recoveryKey, state })
     } catch {
       zeroBuffer(dek)
       return err('INTERNAL_ERROR', 'Failed to initialize Vault')
@@ -342,7 +368,6 @@ export class VaultService {
         return err('VAULT_CORRUPTED', 'Vault payload format is invalid')
       }
 
-      // Rotate both slots so the old Master Password and old Recovery Key are permanently invalidated.
       const nextRecoveryKey = generateRecoveryKey()
       const nextNormalizedRecovery = normalizeRecoveryKey(nextRecoveryKey)
       const nextMasterSlot = wrapDekInSlot(candidateDek, newMasterPassword, AAD_MASTER_SLOT, this.kdfParams)
@@ -428,35 +453,79 @@ export class VaultService {
     }
 
     const profilesToWipe = this.payload ? [...this.payload.profiles] : []
-    this.viewHost?.destroyAll()
+    await this.viewHost?.destroyAll()
     for (const profile of profilesToWipe) {
       await this.viewHost?.destroyProfile(profile.id, profile.partitionId, true)
     }
 
+    await this.sessionStore?.wipeRunDir()
     await this.storage.deleteVault()
     this.clearMemory()
-    return ok(this.buildSnapshot(false))
+    const snapshot = this.buildSnapshot(false)
+    this.emitState(snapshot)
+    return ok(snapshot)
   }
 
+  /**
+   * Strict Lock (ADR-0003 & ADR-0004): unmounts all live views, archives and
+   * encrypts persistent session state into the Vault, deletes temp session dirs,
+   * and zeroes/drops the decryption key from RAM.
+   */
   async lockVault(): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
-    this.viewHost?.destroyAll()
+    await this.viewHost?.destroyAll()
+
+    if (this.dek && this.envelope && this.payload && this.sessionStore) {
+      const nextArchives: Record<string, EncryptedBlob> = { ...this.payload.sessionArchives }
+      let changed = false
+
+      for (const profile of this.payload.profiles) {
+        if (!this.sessionStore.getProfileDirIfPrepared(profile.id)) continue
+        const archived = await this.sessionStore.archiveAndWipeProfileDir(profile.id, this.dek)
+        if (archived) {
+          nextArchives[profile.id] = archived
+          changed = true
+        }
+      }
+
+      if (changed) {
+        await this.persistPayload({
+          ...this.payload,
+          sessionArchives: nextArchives
+        })
+      }
+
+      await this.sessionStore.wipeRunDir()
+    } else if (this.sessionStore) {
+      await this.sessionStore.wipeRunDir()
+    }
+
     this.clearMemory()
     const exists = await this.storage.vaultExists()
-    return ok(this.buildSnapshot(exists))
+    const snapshot = this.buildSnapshot(exists)
+    this.emitState(snapshot)
+    return ok(snapshot)
   }
 
   async setLocale(locale: Locale): Promise<SocializeResult<AppStateSnapshot>> {
+    return this.updateSettings({ locale })
+  }
+
+  async updateSettings(patch: Partial<VaultSettings>): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
-    this.cachedLocale = locale
-    await this.storage.writeUiPrefs({ locale })
+
+    if (patch.locale) {
+      this.cachedLocale = patch.locale
+      await this.storage.writeUiPrefs({ locale: patch.locale })
+    }
 
     if (this.dek && this.envelope && this.payload) {
       const updatedPayload: VaultPayload = {
         ...this.payload,
         settings: {
           ...this.payload.settings,
-          locale
+          ...(patch.locale !== undefined ? { locale: patch.locale } : {}),
+          ...(patch.idleLockMinutes !== undefined ? { idleLockMinutes: patch.idleLockMinutes } : {})
         }
       }
       await this.persistPayload(updatedPayload)
@@ -464,6 +533,12 @@ export class VaultService {
 
     const exists = await this.storage.vaultExists()
     return ok(this.buildSnapshot(exists))
+  }
+
+  private async prepareProfileSessionPath(profileId: string): Promise<string | undefined> {
+    if (!this.sessionStore || !this.dek || !this.payload) return undefined
+    const archive = this.payload.sessionArchives[profileId]
+    return this.sessionStore.prepareProfileDir(profileId, archive, this.dek)
   }
 
   async createProfile(input: CreateProfileInput): Promise<SocializeResult<AppStateSnapshot>> {
@@ -495,7 +570,12 @@ export class VaultService {
     await this.persistPayload(updatedPayload)
 
     this.activeProfileId = profile.id
-    this.viewHost?.showProfile(profile, resolvePlatformUrl(profile.platform, profile.telegramVariant))
+    const sessionPath = await this.prepareProfileSessionPath(profile.id)
+    this.viewHost?.showProfile(
+      profile,
+      resolvePlatformUrl(profile.platform, profile.telegramVariant),
+      sessionPath
+    )
     return ok(this.buildSnapshot(true))
   }
 
@@ -561,7 +641,6 @@ export class VaultService {
       nextProfiles.push({ ...profile, order: nextProfiles.length })
     }
 
-    // Preserve any profiles omitted from the payload at the end.
     for (const profile of sortProfiles(this.payload.profiles)) {
       if (seen.has(profile.id)) continue
       nextProfiles.push({ ...profile, order: nextProfiles.length })
@@ -599,13 +678,18 @@ export class VaultService {
     }
 
     this.activeProfileId = profile.id
-    this.viewHost?.showProfile(profile, resolvePlatformUrl(profile.platform, profile.telegramVariant))
+    const sessionPath = await this.prepareProfileSessionPath(profile.id)
+    this.viewHost?.showProfile(
+      profile,
+      resolvePlatformUrl(profile.platform, profile.telegramVariant),
+      sessionPath
+    )
     return ok(this.buildSnapshot(true))
   }
 
   async setProfileSuspended(id: string, suspended: boolean): Promise<SocializeResult<AppStateSnapshot>> {
     await this.ensureLocaleLoaded()
-    if (!this.requireUnlocked() || !this.payload) {
+    if (!this.requireUnlocked() || !this.payload || !this.dek) {
       return err('VAULT_LOCKED', 'Vault must be unlocked')
     }
 
@@ -621,17 +705,24 @@ export class VaultService {
     }
     const nextProfiles = [...this.payload.profiles]
     nextProfiles[index] = updated
-    await this.persistPayload({
-      ...this.payload,
-      profiles: nextProfiles
-    })
+    const nextArchives = { ...this.payload.sessionArchives }
 
     if (suspended) {
-      this.viewHost?.suspendProfile(id)
+      await this.viewHost?.suspendProfile(id)
+      if (this.sessionStore?.getProfileDirIfPrepared(id)) {
+        const archived = await this.sessionStore.archiveAndWipeProfileDir(id, this.dek)
+        if (archived) nextArchives[id] = archived
+      }
       if (this.activeProfileId === id) {
         this.activeProfileId = null
       }
     }
+
+    await this.persistPayload({
+      ...this.payload,
+      profiles: nextProfiles,
+      sessionArchives: nextArchives
+    })
 
     return ok(this.buildSnapshot(true))
   }
@@ -648,6 +739,7 @@ export class VaultService {
     }
 
     await this.viewHost?.destroyProfile(target.id, target.partitionId, true)
+    await this.sessionStore?.removeProfileDir(target.id)
 
     const remaining = this.payload.profiles
       .filter((p) => p.id !== id)
