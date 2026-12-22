@@ -1,0 +1,13 @@
+@import "@fontsource/vazirmatn/400.css";
+@import "@fontsource/vazirmatn/500.css";
+@import "@fontsource/vazirmatn/600.css";
+@import "@fontsource/vazirmatn/700.css";
+@import "./globals.css";
+
+:root {
+  --font-inter: "Vazirmatn", ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+html[lang="en"] {
+  --font-inter: ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Vazirmatn", sans-serif;
+}
