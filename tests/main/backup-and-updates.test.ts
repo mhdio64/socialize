@@ -172,6 +172,16 @@ describe('AppUpdaterCoordinator', () => {
     expect(
       supportsInAppInstall({ platform: 'linux', env: { APPIMAGE: '/tmp/Socialize.AppImage' }, isPackaged: true })
     ).toBe(true)
+    expect(
+      supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true, packageType: 'deb' })
+    ).toBe(true)
+    expect(
+      supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true, packageType: 'rpm' })
+    ).toBe(true)
+    expect(
+      supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true, packageType: 'pacman' })
+    ).toBe(true)
+    expect(supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true, packageType: null })).toBe(false)
     expect(supportsInAppInstall({ platform: 'linux', env: {}, isPackaged: true })).toBe(false)
     expect(supportsInAppInstall({ platform: 'darwin', env: {}, isPackaged: true })).toBe(false)
     expect(supportsInAppInstall({ platform: 'win32', env: {}, isPackaged: false })).toBe(false)

@@ -162,16 +162,21 @@ export class AppUpdaterCoordinator {
 
 /**
  * Determines whether the current packaged platform supports safe in-place
- * self-updates via electron-updater without external package managers.
+ * self-updates via electron-updater without manual browser downloads.
  */
 export function supportsInAppInstall(options: {
   platform: NodeJS.Platform
   env: NodeJS.ProcessEnv
   isPackaged: boolean
+  packageType?: string | null
 }): boolean {
   if (!options.isPackaged) return false
   if (options.platform === 'win32') return true
-  if (options.platform === 'linux') return Boolean(options.env['APPIMAGE'])
+  if (options.platform === 'linux') {
+    if (Boolean(options.env['APPIMAGE'])) return true
+    const pkg = options.packageType?.trim().toLowerCase()
+    return pkg === 'deb' || pkg === 'rpm' || pkg === 'pacman'
+  }
   // Unsigned macOS builds cannot apply Squirrel.Mac updates automatically.
   return false
 }

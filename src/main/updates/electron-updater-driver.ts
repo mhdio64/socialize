@@ -1,8 +1,21 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import type { UpdateCheckResult } from '@shared/types'
 import { checkGitHubReleases } from './update-checker'
 import { supportsInAppInstall, type UpdaterDriver } from './app-updater'
+
+function detectLinuxPackageType(): string | null {
+  if (process.platform !== 'linux') return null
+  try {
+    const markerPath = join(process.resourcesPath, 'package-type')
+    if (!existsSync(markerPath)) return null
+    return readFileSync(markerPath, 'utf8').trim() || null
+  } catch {
+    return null
+  }
+}
 
 export function createElectronUpdaterDriver(repo = 'mhdio64/socialize'): UpdaterDriver {
   // Never download or install executables silently without explicit user action.
@@ -14,7 +27,8 @@ export function createElectronUpdaterDriver(repo = 'mhdio64/socialize'): Updater
     supportsInAppInstall({
       platform: process.platform,
       env: process.env,
-      isPackaged: app.isPackaged
+      isPackaged: app.isPackaged,
+      packageType: detectLinuxPackageType()
     })
 
   return {
