@@ -235,6 +235,10 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
     openUpdateRelease: vi.fn(async () => ({ ok: true as const, data: null })),
     listCapturedMedia: vi.fn(async () => ({ ok: true as const, data: [] })),
     clearCapturedMedia: vi.fn(async () => ({ ok: true as const, data: null })),
+    getCapturedMediaPreview: vi.fn(async () => ({
+      ok: true as const,
+      data: { available: false, reason: 'unavailable' as const }
+    })),
     downloadCapturedMedia: vi.fn(async () => ({ ok: true as const, data: { saved: false } })),
     copyProfileSelection: vi.fn(async () => ({ ok: true as const, data: null })),
     navigateProfile: vi.fn(async () => ({ ok: true as const, data: null })),
@@ -345,6 +349,37 @@ describe('App shell flows', () => {
     expect((await screen.findAllByText('Main Telegram')).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Media' })).toBeInTheDocument()
+
+    // Verify Media Capture modal loads image thumbnails, shows source URL, and toggles preview.
+    vi.mocked(bridge.listCapturedMedia).mockResolvedValueOnce({
+      ok: true,
+      data: [
+        {
+          id: 'img-1',
+          url: 'https://cdn.example.com/photo_42.jpg',
+          kind: 'image',
+          mimeType: 'image/jpeg',
+          contentLength: 145000,
+          filename: 'photo_42.jpg',
+          capturedAt: Date.now() - 12_000,
+          pageUrl: 'https://x.com/alice/status/12345'
+        }
+      ]
+    })
+    vi.mocked(bridge.getCapturedMediaPreview).mockResolvedValueOnce({
+      ok: true,
+      data: {
+        available: true,
+        dataUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ZkAAAAASUVORK5CYII='
+      }
+    })
+    await user.click(screen.getByRole('button', { name: 'Media' }))
+    expect(await screen.findByText('photo_42.jpg')).toBeInTheDocument()
+    expect(await screen.findByText('x.com/alice/status/12345')).toBeInTheDocument()
+    expect(bridge.getCapturedMediaPreview).toHaveBeenCalledTimes(1)
+    const closeButtons = screen.getAllByRole('button', { name: 'Close' })
+    await user.click(closeButtons[closeButtons.length - 1])
 
     // Open Security Settings -> Wipe Vault -> require typing WIPE.
     await user.click(screen.getByRole('button', { name: 'Settings' }))

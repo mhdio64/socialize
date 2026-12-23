@@ -165,6 +165,16 @@ export interface UiCopy {
   mediaSavedSuccess: string
   mediaDownloadFailed: string
   mediaCopyLinkButton: string
+  mediaPreviewButton: string
+  mediaHidePreviewButton: string
+  mediaPreviewLoading: string
+  mediaPreviewTooLarge: string
+  mediaPreviewUnavailable: string
+  mediaSourceCopyTitle: string
+  mediaRelativeNow: string
+  mediaRelativeSeconds: (seconds: number) => string
+  mediaRelativeMinutes: (minutes: number) => string
+  mediaRelativeHours: (hours: number) => string
   sidebarAccountsHeading: string
   sidebarNoAccounts: string
   sidebarSettingsHeading: string
@@ -385,6 +395,16 @@ export const COPY: Record<Locale, UiCopy> = {
     mediaSavedSuccess: 'فایل با موفقیت ذخیره شد.',
     mediaDownloadFailed: 'دانلود فایل ناموفق بود.',
     mediaCopyLinkButton: 'کپی لینک',
+    mediaPreviewButton: 'پیش‌نمایش',
+    mediaHidePreviewButton: 'بستن پیش‌نمایش',
+    mediaPreviewLoading: 'در حال بارگذاری پیش‌نمایش...',
+    mediaPreviewTooLarge: 'حجم فایل برای پیش‌نمایش زیاد است؛ از دکمه «ذخیره» استفاده کنید.',
+    mediaPreviewUnavailable: 'پیش‌نمایش برای این فایل در دسترس نیست.',
+    mediaSourceCopyTitle: 'کپی لینک صفحه مبدأ',
+    mediaRelativeNow: 'همین الان',
+    mediaRelativeSeconds: (seconds) => `${seconds} ثانیه پیش`,
+    mediaRelativeMinutes: (minutes) => `${minutes} دقیقه پیش`,
+    mediaRelativeHours: (hours) => `${hours} ساعت پیش`,
     sidebarAccountsHeading: 'اکانت‌ها',
     sidebarNoAccounts: 'هنوز اکانتی اضافه نشده است. برای شروع یکی از پلتفرم‌ها را انتخاب کنید.',
     sidebarSettingsHeading: 'مدیریت',
@@ -627,6 +647,16 @@ export const COPY: Record<Locale, UiCopy> = {
     mediaSavedSuccess: 'File saved successfully.',
     mediaDownloadFailed: 'Failed to download media.',
     mediaCopyLinkButton: 'Copy link',
+    mediaPreviewButton: 'Preview',
+    mediaHidePreviewButton: 'Hide preview',
+    mediaPreviewLoading: 'Loading preview...',
+    mediaPreviewTooLarge: 'Too large to preview inline; use Save instead.',
+    mediaPreviewUnavailable: 'Preview is unavailable for this item.',
+    mediaSourceCopyTitle: 'Copy source page URL',
+    mediaRelativeNow: 'Just now',
+    mediaRelativeSeconds: (seconds) => `${seconds}s ago`,
+    mediaRelativeMinutes: (minutes) => `${minutes}m ago`,
+    mediaRelativeHours: (hours) => `${hours}h ago`,
     sidebarAccountsHeading: 'Accounts',
     sidebarNoAccounts: 'No accounts yet. Pick a Platform to open your first isolated session.',
     sidebarSettingsHeading: 'Manage',

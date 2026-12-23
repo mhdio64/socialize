@@ -14,6 +14,7 @@ import {
 import type {
   AccountProfile,
   CapturedMediaItem,
+  CapturedMediaPreviewResult,
   Locale,
   MediaDownloadResult,
   NetworkRoute,
@@ -28,7 +29,13 @@ import {
   getWebRtcPolicyForRoute,
   isMatchingProxyAuth
 } from '../network/network-route'
-import { ProfileMediaCaptureStore } from './media-capture'
+import {
+  MAX_IMAGE_PREVIEW_BYTES,
+  MAX_MEDIA_PREVIEW_BYTES,
+  ProfileMediaCaptureStore,
+  isAllowedPreviewMime,
+  readResponseBytesWithLimit
+} from './media-capture'
 import { downloadMediaWithResume } from './media-downloader'
 import {
   buildDownloadSavePath,
@@ -61,6 +68,10 @@ export interface ProfileViewHostAdapter {
   setBounds: (bounds: ViewBounds) => void
   listCapturedMedia?: (profileId: string) => CapturedMediaItem[]
   clearCapturedMedia?: (profileId: string) => void
+  getCapturedMediaPreview?: (
+    profileId: string,
+    mediaId: string
+  ) => Promise<CapturedMediaPreviewResult>
   downloadCapturedMedia?: (profileId: string, mediaId: string) => Promise<MediaDownloadResult>
   copyProfileSelection?: (profileId: string) => void
   navigateProfile?: (profileId: string, action: ProfileNavigationAction) => void
@@ -257,9 +268,12 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     // Passive network-layer media observation (zero DOM scripts, zero extra requests).
     profileSession.webRequest.onCompleted((details) => {
       if (details.statusCode < 200 || details.statusCode >= 300) return
+      const pageUrl = view.webContents.isDestroyed() ? undefined : view.webContents.getURL()
       const changed = this.mediaStore.record(profileId, {
         url: details.url,
-        headers: details.responseHeaders
+        headers: details.responseHeaders,
+        pageUrl,
+        referrer: details.referrer
       })
       if (changed) {
         this.emitMediaCounts()
@@ -695,6 +709,57 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   clearCapturedMedia(profileId: string): void {
     this.mediaStore.clearProfile(profileId)
     this.emitMediaCounts()
+  }
+
+  async getCapturedMediaPreview(
+    profileId: string,
+    mediaId: string
+  ): Promise<CapturedMediaPreviewResult> {
+    const entry = this.views.get(profileId)
+    const item = this.mediaStore.find(profileId, mediaId)
+    if (!entry || !item || !isHttpOrHttpsUrl(item.url)) {
+      return { available: false, reason: 'unavailable' }
+    }
+
+    if (!isAllowedPreviewMime(item.mimeType, item.kind)) {
+      return { available: false, reason: 'unsupported' }
+    }
+
+    if (item.kind === 'image') {
+      const cached = this.mediaStore.getPreview(profileId, mediaId)
+      if (cached) return { available: true, dataUrl: cached }
+    }
+
+    const maxBytes = item.kind === 'image' ? MAX_IMAGE_PREVIEW_BYTES : MAX_MEDIA_PREVIEW_BYTES
+    if (item.contentLength > maxBytes) {
+      return { available: false, reason: 'too-large' }
+    }
+
+    try {
+      const response = await entry.profileSession.fetch(item.url)
+      if (!response.ok || !response.body) {
+        return { available: false, reason: 'unavailable' }
+      }
+
+      const rawMime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
+      const effectiveMime = rawMime || item.mimeType
+      if (!isAllowedPreviewMime(effectiveMime, item.kind)) {
+        return { available: false, reason: 'unsupported' }
+      }
+
+      const bytes = await readResponseBytesWithLimit(response.body, maxBytes)
+      if (!bytes) {
+        return { available: false, reason: 'too-large' }
+      }
+
+      const dataUrl = `data:${effectiveMime};base64,${bytes.toString('base64')}`
+      if (item.kind === 'image') {
+        this.mediaStore.setPreview(profileId, mediaId, dataUrl, bytes.byteLength)
+      }
+      return { available: true, dataUrl }
+    } catch {
+      return { available: false, reason: 'unavailable' }
+    }
   }
 
   async downloadCapturedMedia(profileId: string, mediaId: string): Promise<MediaDownloadResult> {

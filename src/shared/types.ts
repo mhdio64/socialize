@@ -28,6 +28,14 @@ export interface CapturedMediaItem {
   contentLength: number
   filename: string
   capturedAt: number
+  pageUrl?: string
+  referrer?: string
+}
+
+export interface CapturedMediaPreviewResult {
+  available: boolean
+  dataUrl?: string
+  reason?: 'too-large' | 'unsupported' | 'unavailable'
 }
 
 export interface MediaDownloadResult {
@@ -261,6 +269,10 @@ export interface SocializeBridge {
   openUpdateRelease: () => Promise<SocializeResult<null>>
   listCapturedMedia: (profileId: string) => Promise<SocializeResult<CapturedMediaItem[]>>
   clearCapturedMedia: (profileId: string) => Promise<SocializeResult<null>>
+  getCapturedMediaPreview: (
+    profileId: string,
+    mediaId: string
+  ) => Promise<SocializeResult<CapturedMediaPreviewResult>>
   downloadCapturedMedia: (
     profileId: string,
     mediaId: string

@@ -268,6 +268,13 @@ export async function dispatchIpcRequest(
         }
         return service.clearCapturedMedia(parsed.data.profileId)
       }
+      case IPC_CHANNELS.GET_CAPTURED_MEDIA_PREVIEW: {
+        const parsed = downloadCapturedMediaPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid media preview payload')
+        }
+        return await service.getCapturedMediaPreview(parsed.data.profileId, parsed.data.mediaId)
+      }
       case IPC_CHANNELS.DOWNLOAD_CAPTURED_MEDIA: {
         const parsed = downloadCapturedMediaPayloadSchema.safeParse(rawPayload)
         if (!parsed.success) {

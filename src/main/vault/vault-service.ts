@@ -5,6 +5,7 @@ import {
   type BackupExportResult,
   type BackupImportResult,
   type CapturedMediaItem,
+  type CapturedMediaPreviewResult,
   type CreateProfileInput,
   type Locale,
   type MediaDownloadResult,
@@ -997,6 +998,24 @@ export class VaultService {
     }
     this.viewHost?.clearCapturedMedia?.(profileId)
     return ok(null)
+  }
+
+  async getCapturedMediaPreview(
+    profileId: string,
+    mediaId: string
+  ): Promise<SocializeResult<CapturedMediaPreviewResult>> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    if (!this.viewHost?.getCapturedMediaPreview) {
+      return ok({ available: false, reason: 'unavailable' })
+    }
+    try {
+      const result = await this.viewHost.getCapturedMediaPreview(profileId, mediaId)
+      return ok(result)
+    } catch {
+      return ok({ available: false, reason: 'unavailable' })
+    }
   }
 
   async downloadCapturedMedia(

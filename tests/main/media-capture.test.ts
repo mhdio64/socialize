@@ -3,9 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_PREVIEW_CACHE_BYTES_PER_PROFILE,
   ProfileMediaCaptureStore,
   classifyCapturedMedia,
-  extractContentLengthFromHeaders
+  extractContentLengthFromHeaders,
+  isAllowedPreviewMime,
+  readResponseBytesWithLimit,
+  sanitizeSourceUrl
 } from '../../src/main/browser/media-capture'
 import { downloadMediaWithResume } from '../../src/main/browser/media-downloader'
 
@@ -155,5 +159,60 @@ describe('Passive Media Capture', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('tracks sanitized source URLs, validates preview MIMEs, bounds stream reads, and clears RAM preview cache', async () => {
+    expect(isAllowedPreviewMime('image/jpeg', 'image')).toBe(true)
+    expect(isAllowedPreviewMime('image/svg+xml', 'image')).toBe(false)
+    expect(isAllowedPreviewMime('video/mp4', 'image')).toBe(false)
+    expect(isAllowedPreviewMime('video/mp4', 'video')).toBe(true)
+    expect(isAllowedPreviewMime('audio/mpeg', 'audio')).toBe(true)
+
+    expect(sanitizeSourceUrl('https://x.com/alice/status/123#reply')).toBe(
+      'https://x.com/alice/status/123'
+    )
+    expect(sanitizeSourceUrl('javascript:alert(1)')).toBeUndefined()
+
+    const store = new ProfileMediaCaptureStore()
+    store.record('x', {
+      url: 'https://pbs.twimg.com/media/abc.jpg',
+      headers: { 'content-type': ['image/jpeg'], 'content-length': ['80000'] },
+      pageUrl: 'https://x.com/alice/status/123#top',
+      referrer: 'https://x.com/'
+    })
+    const [item] = store.list('x')
+    expect(item.pageUrl).toBe('https://x.com/alice/status/123')
+    expect(item.referrer).toBe('https://x.com/')
+
+    store.setPreview('x', item.id, 'data:image/jpeg;base64,AAA=', 120)
+    expect(store.getPreview('x', item.id)).toBe('data:image/jpeg;base64,AAA=')
+
+    // Oversized single entry is ignored instead of bloating RAM cache.
+    store.setPreview('x', 'huge', 'data:image/jpeg;base64,BBB=', MAX_PREVIEW_CACHE_BYTES_PER_PROFILE + 1)
+    expect(store.getPreview('x', 'huge')).toBeUndefined()
+
+    store.clearProfile('x')
+    expect(store.getPreview('x', item.id)).toBeUndefined()
+
+    // Stream byte limit aborts when response exceeds cap even without Content-Length.
+    const oversizedStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(64))
+        controller.enqueue(new Uint8Array(64))
+        controller.close()
+      }
+    })
+    expect(await readResponseBytesWithLimit(oversizedStream, 100)).toBeNull()
+
+    const withinLimitStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]))
+        controller.enqueue(new Uint8Array([4, 5]))
+        controller.close()
+      }
+    })
+    expect(await readResponseBytesWithLimit(withinLimitStream, 10)).toEqual(
+      Buffer.from([1, 2, 3, 4, 5])
+    )
   })
 })

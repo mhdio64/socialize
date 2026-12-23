@@ -32,6 +32,7 @@ export const IPC_CHANNELS = {
   OPEN_UPDATE_RELEASE: 'socialize:open-update-release',
   LIST_CAPTURED_MEDIA: 'socialize:list-captured-media',
   CLEAR_CAPTURED_MEDIA: 'socialize:clear-captured-media',
+  GET_CAPTURED_MEDIA_PREVIEW: 'socialize:get-captured-media-preview',
   DOWNLOAD_CAPTURED_MEDIA: 'socialize:download-captured-media',
   COPY_PROFILE_SELECTION: 'socialize:copy-profile-selection',
   NAVIGATE_PROFILE: 'socialize:navigate-profile'

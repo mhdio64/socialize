@@ -5,6 +5,7 @@ import type {
   BackupExportResult,
   BackupImportResult,
   CapturedMediaItem,
+  CapturedMediaPreviewResult,
   CreateProfileInput,
   Locale,
   MediaDownloadResult,
@@ -157,6 +158,10 @@ const bridge: SocializeBridge = {
   clearCapturedMedia: (profileId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.CLEAR_CAPTURED_MEDIA, { profileId }) as Promise<
       SocializeResult<null>
+    >,
+  getCapturedMediaPreview: (profileId: string, mediaId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_CAPTURED_MEDIA_PREVIEW, { profileId, mediaId }) as Promise<
+      SocializeResult<CapturedMediaPreviewResult>
     >,
   downloadCapturedMedia: (profileId: string, mediaId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_CAPTURED_MEDIA, { profileId, mediaId }) as Promise<
