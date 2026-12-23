@@ -62,7 +62,7 @@ jobs:
             platform: win
             artifact_name: release-windows
             builder_args: --win --x64 --publish never
-          - os: macos-15
+          - os: macos-15-intel
             platform: mac
             artifact_name: release-macos
             builder_args: --mac --arm64 --x64 --publish never

@@ -1,6 +1,6 @@
 {
   "name": "socialize",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "desktopName": "socialize.desktop",
   "author": "mhdio64",
   "description": "Local, cross-platform desktop app for securely accessing social and messaging platforms through isolated official web sessions",
