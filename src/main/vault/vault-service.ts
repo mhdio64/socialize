@@ -4,12 +4,15 @@ import {
   type AppStateSnapshot,
   type BackupExportResult,
   type BackupImportResult,
+  type CapturedMediaItem,
   type CreateProfileInput,
   type Locale,
+  type MediaDownloadResult,
   type NetworkRoute,
   type NetworkTestResult,
   type PermissionDecision,
   type PermissionKind,
+  type ProfileNavigationAction,
   type SetupVaultResult,
   type SocializeResult,
   type UiPrefs,
@@ -887,6 +890,58 @@ export class VaultService {
       return err('INTERNAL_ERROR', 'Updater is not configured')
     }
     await this.updater.openReleasePage()
+    return ok(null)
+  }
+
+  listCapturedMedia(profileId: string): SocializeResult<CapturedMediaItem[]> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    return ok(this.viewHost?.listCapturedMedia?.(profileId) ?? [])
+  }
+
+  clearCapturedMedia(profileId: string): SocializeResult<null> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    this.viewHost?.clearCapturedMedia?.(profileId)
+    return ok(null)
+  }
+
+  async downloadCapturedMedia(
+    profileId: string,
+    mediaId: string
+  ): Promise<SocializeResult<MediaDownloadResult>> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    if (!this.viewHost?.downloadCapturedMedia) {
+      return err('INTERNAL_ERROR', 'Media download is not configured')
+    }
+    try {
+      const result = await this.viewHost.downloadCapturedMedia(profileId, mediaId)
+      return ok(result)
+    } catch {
+      return err('INTERNAL_ERROR', 'Failed to download media')
+    }
+  }
+
+  copyProfileSelection(profileId: string): SocializeResult<null> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    this.viewHost?.copyProfileSelection?.(profileId)
+    return ok(null)
+  }
+
+  navigateProfile(
+    profileId: string,
+    action: ProfileNavigationAction
+  ): SocializeResult<null> {
+    if (!this.requireUnlocked()) {
+      return err('VAULT_LOCKED', 'Vault must be unlocked')
+    }
+    this.viewHost?.navigateProfile?.(profileId, action)
     return ok(null)
   }
 

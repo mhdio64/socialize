@@ -233,9 +233,16 @@ function createMockBridge(initial: AppStateSnapshot): SocializeBridge {
     })),
     installUpdate: vi.fn(async () => ({ ok: true as const, data: null })),
     openUpdateRelease: vi.fn(async () => ({ ok: true as const, data: null })),
+    listCapturedMedia: vi.fn(async () => ({ ok: true as const, data: [] })),
+    clearCapturedMedia: vi.fn(async () => ({ ok: true as const, data: null })),
+    downloadCapturedMedia: vi.fn(async () => ({ ok: true as const, data: { saved: false } })),
+    copyProfileSelection: vi.fn(async () => ({ ok: true as const, data: null })),
+    navigateProfile: vi.fn(async () => ({ ok: true as const, data: null })),
     onStateChanged: vi.fn(() => () => undefined),
     onBadgesChanged: vi.fn(() => () => undefined),
-    onUpdateStatus: vi.fn(() => () => undefined)
+    onUpdateStatus: vi.fn(() => () => undefined),
+    onMediaCountChanged: vi.fn(() => () => undefined),
+    onOpenMediaCapture: vi.fn(() => () => undefined)
   }
 }
 
@@ -335,7 +342,9 @@ describe('App shell flows', () => {
 
     await user.type(screen.getByLabelText('Display label'), 'Main Telegram')
     await user.click(screen.getByRole('button', { name: 'Create & Open' }))
-    expect(await screen.findByText('Main Telegram')).toBeInTheDocument()
+    expect((await screen.findAllByText('Main Telegram')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Media' })).toBeInTheDocument()
 
     // Open Security Settings -> Wipe Vault -> require typing WIPE.
     await user.click(screen.getByRole('button', { name: 'Settings' }))

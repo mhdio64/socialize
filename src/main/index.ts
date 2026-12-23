@@ -45,6 +45,18 @@ function broadcastUpdateStatus(status: UpdateStatus): void {
   }
 }
 
+function broadcastMediaCounts(counts: Record<string, number>): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_EVENTS.MEDIA_COUNT_CHANGED, counts)
+  }
+}
+
+function broadcastOpenMediaCapture(profileId: string): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC_EVENTS.OPEN_MEDIA_CAPTURE, profileId)
+  }
+}
+
 function isManualLockShortcut(input: Electron.Input): boolean {
   if (input.type !== 'keyDown') return false
   const hasPrimaryModifier = process.platform === 'darwin' ? input.meta : input.control
@@ -154,6 +166,7 @@ if (!gotSingleInstanceLock) {
     const viewHost = new ElectronProfileViewHost({
       getWindow: () => mainWindow,
       appName: app.getName(),
+      getLocale: () => vaultService?.getLocale() ?? 'fa',
       onManualLockShortcut: () => {
         void autoLock?.trigger('manual')
       },
@@ -163,7 +176,9 @@ if (!gotSingleInstanceLock) {
       },
       onPageTitleUpdated: (profileId, title) => {
         notifications?.updateUnreadFromTitle(profileId, title)
-      }
+      },
+      onMediaCountChanged: broadcastMediaCounts,
+      onOpenMediaCapture: broadcastOpenMediaCapture
     })
 
     notifications = new NotificationCoordinator({

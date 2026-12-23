@@ -1,18 +1,25 @@
 import {
+  Menu,
   WebContentsView,
   app,
+  clipboard,
   dialog,
   session,
   shell,
   type BrowserWindow,
+  type MenuItemConstructorOptions,
   type Session,
   type WebContents
 } from 'electron'
 import type {
   AccountProfile,
+  CapturedMediaItem,
+  Locale,
+  MediaDownloadResult,
   NetworkRoute,
   PermissionDecision,
   PermissionKind,
+  ProfileNavigationAction,
   ViewBounds
 } from '@shared/types'
 import {
@@ -21,6 +28,8 @@ import {
   getWebRtcPolicyForRoute,
   isMatchingProxyAuth
 } from '../network/network-route'
+import { ProfileMediaCaptureStore } from './media-capture'
+import { downloadMediaWithResume } from './media-downloader'
 import {
   buildDownloadSavePath,
   classifyNavigationTarget,
@@ -49,6 +58,11 @@ export interface ProfileViewHostAdapter {
   destroyProfile: (profileId: string, partitionId: string, wipeStorage: boolean) => Promise<void>
   destroyAll: () => Promise<void> | void
   setBounds: (bounds: ViewBounds) => void
+  listCapturedMedia?: (profileId: string) => CapturedMediaItem[]
+  clearCapturedMedia?: (profileId: string) => void
+  downloadCapturedMedia?: (profileId: string, mediaId: string) => Promise<MediaDownloadResult>
+  copyProfileSelection?: (profileId: string) => void
+  navigateProfile?: (profileId: string, action: ProfileNavigationAction) => void
 }
 
 interface MountedViewEntry {
@@ -73,6 +87,7 @@ const DEFAULT_BOUNDS: ViewBounds = {
 export interface ElectronProfileViewHostOptions {
   getWindow: () => BrowserWindow | null
   appName?: string
+  getLocale?: () => Locale
   onManualLockShortcut?: () => void
   getProfilePermissions?: (profileId: string) => Partial<Record<PermissionKind, PermissionDecision>>
   onSaveProfilePermission?: (
@@ -81,6 +96,18 @@ export interface ElectronProfileViewHostOptions {
     decision: PermissionDecision
   ) => Promise<void> | void
   onPageTitleUpdated?: (profileId: string, title: string) => void
+  onMediaCountChanged?: (counts: Record<string, number>) => void
+  onOpenMediaCapture?: (profileId: string) => void
+}
+
+function isHttpOrHttpsUrl(raw: string | undefined): boolean {
+  if (!raw) return false
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 function isManualLockShortcut(input: Electron.Input): boolean {
@@ -92,10 +119,14 @@ function isManualLockShortcut(input: Electron.Input): boolean {
 export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   private readonly getWindow: () => BrowserWindow | null
   private readonly appName: string
+  private readonly getLocale?: () => Locale
   private readonly onManualLockShortcut?: () => void
   private readonly getProfilePermissions?: ElectronProfileViewHostOptions['getProfilePermissions']
   private readonly onSaveProfilePermission?: ElectronProfileViewHostOptions['onSaveProfilePermission']
   private readonly onPageTitleUpdated?: ElectronProfileViewHostOptions['onPageTitleUpdated']
+  private readonly onMediaCountChanged?: ElectronProfileViewHostOptions['onMediaCountChanged']
+  private readonly onOpenMediaCapture?: ElectronProfileViewHostOptions['onOpenMediaCapture']
+  private readonly mediaStore = new ProfileMediaCaptureStore()
   private readonly views = new Map<string, MountedViewEntry>()
   private activeProfileId: string | null = null
   private lastBounds: ViewBounds = { ...DEFAULT_BOUNDS }
@@ -103,10 +134,23 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   constructor(options: ElectronProfileViewHostOptions) {
     this.getWindow = options.getWindow
     this.appName = options.appName ?? 'Socialize'
+    this.getLocale = options.getLocale
     this.onManualLockShortcut = options.onManualLockShortcut
     this.getProfilePermissions = options.getProfilePermissions
     this.onSaveProfilePermission = options.onSaveProfilePermission
     this.onPageTitleUpdated = options.onPageTitleUpdated
+    this.onMediaCountChanged = options.onMediaCountChanged
+    this.onOpenMediaCapture = options.onOpenMediaCapture
+  }
+
+  private emitMediaCounts(): void {
+    if (!this.onMediaCountChanged) return
+    const counts: Record<string, number> = {}
+    for (const profileId of this.views.keys()) {
+      const c = this.mediaStore.count(profileId)
+      if (c > 0) counts[profileId] = c
+    }
+    this.onMediaCountChanged(counts)
   }
 
   private async applyRuntimeToEntry(
@@ -209,14 +253,154 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
       })
     })
 
-    this.attachWebContentsSecurity(view.webContents, entry)
+    // Passive network-layer media observation (zero DOM scripts, zero extra requests).
+    profileSession.webRequest.onCompleted((details) => {
+      if (details.statusCode < 200 || details.statusCode >= 300) return
+      const changed = this.mediaStore.record(profileId, {
+        url: details.url,
+        headers: details.responseHeaders
+      })
+      if (changed) {
+        this.emitMediaCounts()
+      }
+    })
+
+    this.attachWebContentsSecurity(view.webContents, entry, profileId)
   }
 
-  private attachWebContentsSecurity(contents: WebContents, entry: MountedViewEntry): void {
+  private buildNativeContextMenu(
+    contents: WebContents,
+    params: Electron.ContextMenuParams,
+    profileId: string
+  ): Menu {
+    const isFa = (this.getLocale?.() ?? 'fa') === 'fa'
+    const template: MenuItemConstructorOptions[] = []
+
+    const hasEditable = params.isEditable
+    const hasSelection = Boolean(params.selectionText && params.selectionText.trim().length > 0)
+
+    if (hasEditable || hasSelection) {
+      if (hasEditable) {
+        template.push({
+          label: isFa ? 'برش' : 'Cut',
+          enabled: params.editFlags.canCut,
+          click: () => contents.cut()
+        })
+      }
+      template.push({
+        label: isFa ? 'کپی' : 'Copy',
+        enabled: hasSelection || params.editFlags.canCopy,
+        click: () => contents.copy()
+      })
+      if (hasEditable) {
+        template.push({
+          label: isFa ? 'جای‌گذاری' : 'Paste',
+          enabled: params.editFlags.canPaste,
+          click: () => contents.paste()
+        })
+      }
+      template.push({
+        label: isFa ? 'انتخاب همه' : 'Select All',
+        click: () => contents.selectAll()
+      })
+    }
+
+    if (params.mediaType === 'image' && isHttpOrHttpsUrl(params.srcURL)) {
+      if (template.length > 0) template.push({ type: 'separator' })
+      template.push(
+        {
+          label: isFa ? 'ذخیره تصویر...' : 'Save Image As...',
+          click: () => contents.downloadURL(params.srcURL)
+        },
+        {
+          label: isFa ? 'کپی تصویر' : 'Copy Image',
+          click: () => contents.copyImageAt(params.x, params.y)
+        },
+        {
+          label: isFa ? 'کپی لینک تصویر' : 'Copy Image Address',
+          click: () => clipboard.writeText(params.srcURL)
+        }
+      )
+    } else if (
+      (params.mediaType === 'video' || params.mediaType === 'audio') &&
+      isHttpOrHttpsUrl(params.srcURL)
+    ) {
+      if (template.length > 0) template.push({ type: 'separator' })
+      template.push(
+        {
+          label:
+            params.mediaType === 'video'
+              ? isFa
+                ? 'ذخیره ویدیو...'
+                : 'Save Video As...'
+              : isFa
+                ? 'ذخیره صوت...'
+                : 'Save Audio As...',
+          click: () => contents.downloadURL(params.srcURL)
+        },
+        {
+          label: isFa ? 'کپی لینک مدیا' : 'Copy Media Address',
+          click: () => clipboard.writeText(params.srcURL)
+        }
+      )
+    }
+
+    if (isHttpOrHttpsUrl(params.linkURL)) {
+      if (template.length > 0) template.push({ type: 'separator' })
+      template.push(
+        {
+          label: isFa ? 'کپی لینک' : 'Copy Link Address',
+          click: () => clipboard.writeText(params.linkURL)
+        },
+        {
+          label: isFa ? 'باز کردن لینک در مرورگر سیستم' : 'Open Link in Browser',
+          click: () => void shell.openExternal(params.linkURL)
+        }
+      )
+    }
+
+    if (template.length > 0) template.push({ type: 'separator' })
+    const count = this.mediaStore.count(profileId)
+    template.push({
+      label: isFa
+        ? count > 0
+          ? `دانلود مدیاهای این صفحه... (${count})`
+          : 'دانلود مدیاهای این صفحه...'
+        : count > 0
+          ? `Download Page Media... (${count})`
+          : 'Download Page Media...',
+      click: () => this.onOpenMediaCapture?.(profileId)
+    })
+
+    if (contents.navigationHistory.canGoBack()) {
+      template.push({
+        label: isFa ? 'بازگشت' : 'Back',
+        click: () => contents.navigationHistory.goBack()
+      })
+    }
+    template.push({
+      label: isFa ? 'تازه‌سازی صفحه' : 'Reload',
+      click: () => contents.reload()
+    })
+
+    return Menu.buildFromTemplate(template)
+  }
+
+  private attachWebContentsSecurity(
+    contents: WebContents,
+    entry: MountedViewEntry,
+    profileId: string
+  ): void {
     const { profileSession } = entry
 
     contents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(entry.runtime.route))
     contents.setBackgroundThrottling(true)
+
+    contents.on('context-menu', (_event, params) => {
+      const menu = this.buildNativeContextMenu(contents, params, profileId)
+      const parentWin = this.getWindow()
+      menu.popup(parentWin ? { window: parentWin } : undefined)
+    })
 
     // Same-origin / allowlisted OAuth popups inherit this exact Session & Network Route;
     // other external HTTP(S) links open in the OS default browser.
@@ -247,14 +431,14 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     })
 
     // Ensure child OAuth popup windows receive the exact same WebRTC, navigation,
-    // proxy-auth, popup, and manual-lock protections as the primary profile view.
+    // proxy-auth, popup, context-menu, and manual-lock protections as the primary profile view.
     contents.on('did-create-window', (childWindow) => {
       entry.childWindows.add(childWindow)
       childWindow.once('closed', () => {
         entry.childWindows.delete(childWindow)
       })
-      this.attachWebContentsSecurity(childWindow.webContents, entry)
-      const isSelected = this.activeProfileId === this.findProfileIdForEntry(entry)
+      this.attachWebContentsSecurity(childWindow.webContents, entry, profileId)
+      const isSelected = this.activeProfileId === profileId
       if (!childWindow.webContents.isDestroyed()) {
         childWindow.webContents.setAudioMuted(!isSelected)
       }
@@ -340,13 +524,6 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     void view.webContents.loadURL(url)
     this.views.set(profile.id, entry)
     return entry
-  }
-
-  private findProfileIdForEntry(target: MountedViewEntry): string | null {
-    for (const [profileId, entry] of this.views.entries()) {
-      if (entry === target) return profileId
-    }
-    return null
   }
 
   private setEntryPlaybackState(entry: MountedViewEntry, isSelectedProfile: boolean): void {
@@ -452,13 +629,18 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   }
 
   async suspendProfile(profileId: string): Promise<void> {
+    this.mediaStore.clearProfile(profileId)
     const entry = this.views.get(profileId)
-    if (!entry) return
+    if (!entry) {
+      this.emitMediaCounts()
+      return
+    }
     this.views.delete(profileId)
     if (this.activeProfileId === profileId) {
       this.activeProfileId = null
     }
     await this.closeEntry(entry)
+    this.emitMediaCounts()
   }
 
   async destroyProfile(profileId: string, partitionId: string, wipeStorage: boolean): Promise<void> {
@@ -472,11 +654,68 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
   }
 
   async destroyAll(): Promise<void> {
+    this.mediaStore.clearAll()
     const entries = Array.from(this.views.values())
     this.views.clear()
     this.activeProfileId = null
     for (const entry of entries) {
       await this.closeEntry(entry)
+    }
+    this.emitMediaCounts()
+  }
+
+  listCapturedMedia(profileId: string): CapturedMediaItem[] {
+    return this.mediaStore.list(profileId)
+  }
+
+  clearCapturedMedia(profileId: string): void {
+    this.mediaStore.clearProfile(profileId)
+    this.emitMediaCounts()
+  }
+
+  async downloadCapturedMedia(profileId: string, mediaId: string): Promise<MediaDownloadResult> {
+    const entry = this.views.get(profileId)
+    const item = this.mediaStore.find(profileId, mediaId)
+    if (!entry || !item || !isHttpOrHttpsUrl(item.url)) {
+      return { saved: false }
+    }
+
+    const parentWin = this.getWindow()
+    const saveDialogOptions = {
+      defaultPath: buildDownloadSavePath(app.getPath('downloads'), item.filename)
+    }
+    const saveResult = parentWin
+      ? await dialog.showSaveDialog(parentWin, saveDialogOptions)
+      : await dialog.showSaveDialog(saveDialogOptions)
+    if (saveResult.canceled || !saveResult.filePath) {
+      return { saved: false }
+    }
+
+    await downloadMediaWithResume({
+      url: item.url,
+      destinationPath: saveResult.filePath,
+      fetchFn: (url, init) => entry.profileSession.fetch(url, init),
+      expectedSize: item.contentLength || undefined
+    })
+
+    return { saved: true, filePath: saveResult.filePath }
+  }
+
+  copyProfileSelection(profileId: string): void {
+    const entry = this.views.get(profileId)
+    if (!entry || entry.view.webContents.isDestroyed()) return
+    entry.view.webContents.copy()
+  }
+
+  navigateProfile(profileId: string, action: ProfileNavigationAction): void {
+    const entry = this.views.get(profileId)
+    if (!entry || entry.view.webContents.isDestroyed()) return
+    if (action === 'back' && entry.view.webContents.navigationHistory.canGoBack()) {
+      entry.view.webContents.navigationHistory.goBack()
+    } else if (action === 'forward' && entry.view.webContents.navigationHistory.canGoForward()) {
+      entry.view.webContents.navigationHistory.goForward()
+    } else if (action === 'reload') {
+      entry.view.webContents.reload()
     }
   }
 

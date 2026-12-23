@@ -3,9 +3,12 @@ import {
   RiAddLine,
   RiAlertLine,
   RiArrowDownSLine,
+  RiArrowLeftSLine,
+  RiArrowRightSLine,
   RiArrowUpSLine,
   RiCheckLine,
   RiDeleteBinLine,
+  RiDownload2Line,
   RiEditLine,
   RiEyeLine,
   RiEyeOffLine,
@@ -16,6 +19,7 @@ import {
   RiMoonLine,
   RiPauseCircleLine,
   RiPlayCircleLine,
+  RiRefreshLine,
   RiSettings3Line,
   RiShieldCheckLine,
   RiSunLine,
@@ -53,6 +57,7 @@ import {
   SecuritySettingsModal,
   WipeVaultDialog
 } from './components/socialize/dialogs'
+import { MediaCaptureModal } from './components/socialize/media-capture-modal'
 
 type LockMode = 'unlock' | 'recovery'
 type ThemeMode = 'light' | 'dark'
@@ -112,6 +117,8 @@ export default function App() {
   const [deletingProfile, setDeletingProfile] = useState<AccountProfile | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [wipeOpen, setWipeOpen] = useState(false)
+  const [mediaModalProfileId, setMediaModalProfileId] = useState<string | null>(null)
+  const [mediaCounts, setMediaCounts] = useState<Record<string, number>>({})
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({})
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus>({
     state: 'idle',
@@ -133,6 +140,7 @@ export default function App() {
     addModalOpen ||
     Boolean(editingProfile) ||
     Boolean(deletingProfile) ||
+    Boolean(mediaModalProfileId) ||
     settingsOpen ||
     wipeOpen
 
@@ -162,6 +170,8 @@ export default function App() {
         setDeletingProfile(null)
         setSettingsOpen(false)
         setWipeOpen(false)
+        setMediaModalProfileId(null)
+        setMediaCounts({})
         setUnreadCounts({})
         setLockMode('unlock')
       }
@@ -175,6 +185,14 @@ export default function App() {
       if (!active) return
       setUpdateStatus(status)
     })
+    const unsubscribeMediaCounts = window.socialize.onMediaCountChanged((counts) => {
+      if (!active) return
+      setMediaCounts(counts)
+    })
+    const unsubscribeOpenMedia = window.socialize.onOpenMediaCapture((profileId) => {
+      if (!active) return
+      setMediaModalProfileId(profileId)
+    })
     void window.socialize.getUpdateStatus().then((res) => {
       if (active && res.ok) setUpdateStatus(res.data)
     })
@@ -183,6 +201,8 @@ export default function App() {
       unsubscribe()
       unsubscribeBadges()
       unsubscribeUpdates()
+      unsubscribeMediaCounts()
+      unsubscribeOpenMedia()
     }
   }, [])
 
@@ -199,6 +219,8 @@ export default function App() {
             setDeletingProfile(null)
             setSettingsOpen(false)
             setWipeOpen(false)
+            setMediaModalProfileId(null)
+            setMediaCounts({})
             setLockMode('unlock')
             setPassword('')
             setConfirmPassword('')
@@ -981,10 +1003,70 @@ export default function App() {
                 </div>
               )}
 
-              <main
-                ref={stageRef}
-                className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-separator-border bg-background-primary-default shadow-card"
-              >
+              <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-3xl border border-separator-border bg-background-primary-default shadow-card">
+                {activeProfile && !activeProfile.suspended && (
+                  <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-separator-border bg-background-primary-default px-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <PlatformBadge platform={activeProfile.platform} size="sm" />
+                      <span className="truncate text-body-2-medium text-text-primary">
+                        {activeProfile.label}
+                      </span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={t.navBackAria}
+                        title={t.navBackAria}
+                        onClick={() => void window.socialize.navigateProfile(activeProfile.id, 'back')}
+                        className="flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                      >
+                        <RiArrowRightSLine className="size-4.5 ltr:rotate-180" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t.navForwardAria}
+                        title={t.navForwardAria}
+                        onClick={() => void window.socialize.navigateProfile(activeProfile.id, 'forward')}
+                        className="flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                      >
+                        <RiArrowLeftSLine className="size-4.5 ltr:rotate-180" aria-hidden />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t.navReloadAria}
+                        title={t.navReloadAria}
+                        onClick={() => void window.socialize.navigateProfile(activeProfile.id, 'reload')}
+                        className="flex size-8 items-center justify-center rounded-lg text-foreground-icon-secondary transition-colors hover:bg-background-secondary-hover hover:text-text-primary outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                      >
+                        <RiRefreshLine className="size-4" aria-hidden />
+                      </button>
+                      <div className="mx-1 h-4 w-px bg-separator-border" aria-hidden />
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        leadingIcon={RiFileCopyLine}
+                        onClick={() => void window.socialize.copyProfileSelection(activeProfile.id)}
+                      >
+                        {t.copySelectionButton}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="xs"
+                        leadingIcon={RiDownload2Line}
+                        onClick={() => setMediaModalProfileId(activeProfile.id)}
+                      >
+                        <span>{t.pageMediaButton}</span>
+                        {(mediaCounts[activeProfile.id] ?? 0) > 0 && (
+                          <Chip variant="caption" color="blue" className="ms-1 px-1.5 py-0">
+                            {mediaCounts[activeProfile.id]}
+                          </Chip>
+                        )}
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {activeProfile && activeProfile.suspended ? (
                   <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
                     <div className="flex size-12 items-center justify-center rounded-2xl bg-status-yellow-background text-status-yellow-text">
@@ -1146,12 +1228,25 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="flex h-full items-center justify-center bg-background-secondary-default">
+                  <div
+                    ref={stageRef}
+                    className="relative flex min-h-0 flex-1 items-center justify-center bg-background-secondary-default"
+                  >
                     <Spinner className="text-accent-500" />
                   </div>
                 )}
               </main>
             </div>
+
+            <MediaCaptureModal
+              isOpen={Boolean(mediaModalProfileId)}
+              onOpenChange={(open) => {
+                if (!open) setMediaModalProfileId(null)
+              }}
+              profileId={mediaModalProfileId}
+              profileLabel={profiles.find((p) => p.id === mediaModalProfileId)?.label}
+              t={t}
+            />
 
             <ProfileFormModal
               isOpen={addModalOpen}

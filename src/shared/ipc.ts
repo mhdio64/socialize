@@ -29,13 +29,20 @@ export const IPC_CHANNELS = {
   GET_UPDATE_STATUS: 'socialize:get-update-status',
   DOWNLOAD_UPDATE: 'socialize:download-update',
   INSTALL_UPDATE: 'socialize:install-update',
-  OPEN_UPDATE_RELEASE: 'socialize:open-update-release'
+  OPEN_UPDATE_RELEASE: 'socialize:open-update-release',
+  LIST_CAPTURED_MEDIA: 'socialize:list-captured-media',
+  CLEAR_CAPTURED_MEDIA: 'socialize:clear-captured-media',
+  DOWNLOAD_CAPTURED_MEDIA: 'socialize:download-captured-media',
+  COPY_PROFILE_SELECTION: 'socialize:copy-profile-selection',
+  NAVIGATE_PROFILE: 'socialize:navigate-profile'
 } as const
 
 export const IPC_EVENTS = {
   STATE_CHANGED: 'socialize:state-changed',
   BADGES_CHANGED: 'socialize:badges-changed',
-  UPDATE_STATUS: 'socialize:update-status'
+  UPDATE_STATUS: 'socialize:update-status',
+  MEDIA_COUNT_CHANGED: 'socialize:media-count-changed',
+  OPEN_MEDIA_CAPTURE: 'socialize:open-media-capture'
 } as const
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS]
@@ -296,5 +303,25 @@ export const viewBoundsPayloadSchema = z
     width: z.number().finite().min(0).max(20000),
     height: z.number().finite().min(0).max(20000),
     visible: z.boolean()
+  })
+  .strict()
+
+export const profileScopedPayloadSchema = z
+  .object({
+    profileId: profileIdSchema
+  })
+  .strict()
+
+export const downloadCapturedMediaPayloadSchema = z
+  .object({
+    profileId: profileIdSchema,
+    mediaId: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_-]+$/)
+  })
+  .strict()
+
+export const navigateProfilePayloadSchema = z
+  .object({
+    profileId: profileIdSchema,
+    action: z.enum(['back', 'forward', 'reload'])
   })
   .strict()

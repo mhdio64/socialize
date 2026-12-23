@@ -31,3 +31,7 @@ _Avoid_: Reset code, Backup password
 **Network Route**:
 The connection policy assigned globally or overridden per Account Profile — Direct, System, or Proxy.
 _Avoid_: VPN, Tunnel
+
+**Media Capture**:
+The transient, RAM-only record of media files (images, video, audio) passively observed in an Account Profile's Chromium network layer during normal browsing, cleared on account suspend or Vault lock.
+_Avoid_: Scraper, Media cache, Sniffer

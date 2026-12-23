@@ -4,12 +4,15 @@ import type {
   AppStateSnapshot,
   BackupExportResult,
   BackupImportResult,
+  CapturedMediaItem,
   CreateProfileInput,
   Locale,
+  MediaDownloadResult,
   NetworkRoute,
   NetworkTestResult,
   PermissionDecision,
   PermissionKind,
+  ProfileNavigationAction,
   SetupVaultResult,
   SocializeBridge,
   SocializeResult,
@@ -147,6 +150,26 @@ const bridge: SocializeBridge = {
     ipcRenderer.invoke(IPC_CHANNELS.INSTALL_UPDATE) as Promise<SocializeResult<null>>,
   openUpdateRelease: () =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_UPDATE_RELEASE) as Promise<SocializeResult<null>>,
+  listCapturedMedia: (profileId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.LIST_CAPTURED_MEDIA, { profileId }) as Promise<
+      SocializeResult<CapturedMediaItem[]>
+    >,
+  clearCapturedMedia: (profileId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CLEAR_CAPTURED_MEDIA, { profileId }) as Promise<
+      SocializeResult<null>
+    >,
+  downloadCapturedMedia: (profileId: string, mediaId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_CAPTURED_MEDIA, { profileId, mediaId }) as Promise<
+      SocializeResult<MediaDownloadResult>
+    >,
+  copyProfileSelection: (profileId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.COPY_PROFILE_SELECTION, { profileId }) as Promise<
+      SocializeResult<null>
+    >,
+  navigateProfile: (profileId: string, action: ProfileNavigationAction) =>
+    ipcRenderer.invoke(IPC_CHANNELS.NAVIGATE_PROFILE, { profileId, action }) as Promise<
+      SocializeResult<null>
+    >,
   onUpdateStatus: (listener: (status: UpdateStatus) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: UpdateStatus) => {
       listener(status)
@@ -154,6 +177,24 @@ const bridge: SocializeBridge = {
     ipcRenderer.on(IPC_EVENTS.UPDATE_STATUS, handler)
     return () => {
       ipcRenderer.removeListener(IPC_EVENTS.UPDATE_STATUS, handler)
+    }
+  },
+  onMediaCountChanged: (listener: (counts: Record<string, number>) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, counts: Record<string, number>) => {
+      listener(counts)
+    }
+    ipcRenderer.on(IPC_EVENTS.MEDIA_COUNT_CHANGED, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_EVENTS.MEDIA_COUNT_CHANGED, handler)
+    }
+  },
+  onOpenMediaCapture: (listener: (profileId: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, profileId: string) => {
+      listener(profileId)
+    }
+    ipcRenderer.on(IPC_EVENTS.OPEN_MEDIA_CAPTURE, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_EVENTS.OPEN_MEDIA_CAPTURE, handler)
     }
   }
 }

@@ -4,9 +4,12 @@ import {
   changePasswordPayloadSchema,
   createProfilePayloadSchema,
   deleteProfilePayloadSchema,
+  downloadCapturedMediaPayloadSchema,
   emptyPayloadSchema,
   exportBackupPayloadSchema,
   importBackupPayloadSchema,
+  navigateProfilePayloadSchema,
+  profileScopedPayloadSchema,
   reorderProfilesPayloadSchema,
   resetWithRecoveryPayloadSchema,
   selectProfilePayloadSchema,
@@ -250,6 +253,41 @@ export async function dispatchIpcRequest(
           return validationError('Unexpected payload for open-update-release')
         }
         return await service.openUpdateRelease()
+      }
+      case IPC_CHANNELS.LIST_CAPTURED_MEDIA: {
+        const parsed = profileScopedPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid profile ID')
+        }
+        return service.listCapturedMedia(parsed.data.profileId)
+      }
+      case IPC_CHANNELS.CLEAR_CAPTURED_MEDIA: {
+        const parsed = profileScopedPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid profile ID')
+        }
+        return service.clearCapturedMedia(parsed.data.profileId)
+      }
+      case IPC_CHANNELS.DOWNLOAD_CAPTURED_MEDIA: {
+        const parsed = downloadCapturedMediaPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid media download payload')
+        }
+        return await service.downloadCapturedMedia(parsed.data.profileId, parsed.data.mediaId)
+      }
+      case IPC_CHANNELS.COPY_PROFILE_SELECTION: {
+        const parsed = profileScopedPayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid copy payload')
+        }
+        return service.copyProfileSelection(parsed.data.profileId)
+      }
+      case IPC_CHANNELS.NAVIGATE_PROFILE: {
+        const parsed = navigateProfilePayloadSchema.safeParse(rawPayload)
+        if (!parsed.success) {
+          return validationError('Invalid navigation payload')
+        }
+        return service.navigateProfile(parsed.data.profileId, parsed.data.action)
       }
       default:
         return validationError('Unknown IPC channel')

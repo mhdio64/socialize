@@ -147,6 +147,24 @@ export interface UiCopy {
   homeSubtitle: string
   yourAccountsHeading: string
   unreadCountLabel: (count: number) => string
+  navBackAria: string
+  navForwardAria: string
+  navReloadAria: string
+  copySelectionButton: string
+  pageMediaButton: string
+  mediaModalTitle: string
+  mediaModalDescription: string
+  mediaFilterAll: string
+  mediaFilterVideo: string
+  mediaFilterImage: string
+  mediaFilterAudio: string
+  mediaEmpty: string
+  mediaClearButton: string
+  mediaDownloadButton: string
+  mediaDownloading: string
+  mediaSavedSuccess: string
+  mediaDownloadFailed: string
+  mediaCopyLinkButton: string
   sidebarAccountsHeading: string
   sidebarNoAccounts: string
   sidebarSettingsHeading: string
@@ -348,6 +366,25 @@ export const COPY: Record<Locale, UiCopy> = {
     homeSubtitle: 'سریع به اکانت‌هایتان برگردید یا یک اکانت جدید اضافه کنید.',
     yourAccountsHeading: 'اکانت‌های شما',
     unreadCountLabel: (count) => `${count} خوانده‌نشده`,
+    navBackAria: 'بازگشت',
+    navForwardAria: 'جلو',
+    navReloadAria: 'تازه‌سازی',
+    copySelectionButton: 'کپی',
+    pageMediaButton: 'مدیاها',
+    mediaModalTitle: 'دانلود مدیاهای این صفحه',
+    mediaModalDescription:
+      'مدیاهای لودشده در مرور عادی همین اکانت (فقط در حافظه موقت؛ بدون تزریق اسکریپت).',
+    mediaFilterAll: 'همه',
+    mediaFilterVideo: 'ویدیو',
+    mediaFilterImage: 'تصویر',
+    mediaFilterAudio: 'صوت',
+    mediaEmpty: 'هنوز مدیای مناسبی در این صفحه شناسایی نشده است. پس از اسکرول یا پخش ویدیو دوباره بررسی کنید.',
+    mediaClearButton: 'پاک کردن لیست',
+    mediaDownloadButton: 'ذخیره',
+    mediaDownloading: 'در حال دانلود...',
+    mediaSavedSuccess: 'فایل با موفقیت ذخیره شد.',
+    mediaDownloadFailed: 'دانلود فایل ناموفق بود.',
+    mediaCopyLinkButton: 'کپی لینک',
     sidebarAccountsHeading: 'اکانت‌ها',
     sidebarNoAccounts: 'هنوز اکانتی اضافه نشده است. برای شروع یکی از پلتفرم‌ها را انتخاب کنید.',
     sidebarSettingsHeading: 'مدیریت',
@@ -571,6 +608,25 @@ export const COPY: Record<Locale, UiCopy> = {
     homeSubtitle: 'Jump back into your accounts or add a new isolated Platform session.',
     yourAccountsHeading: 'Your Accounts',
     unreadCountLabel: (count) => `${count} unread`,
+    navBackAria: 'Back',
+    navForwardAria: 'Forward',
+    navReloadAria: 'Reload',
+    copySelectionButton: 'Copy',
+    pageMediaButton: 'Media',
+    mediaModalTitle: 'Page Media Downloads',
+    mediaModalDescription:
+      'Media loaded during normal browsing in this profile (RAM-only; no injected scripts).',
+    mediaFilterAll: 'All',
+    mediaFilterVideo: 'Video',
+    mediaFilterImage: 'Image',
+    mediaFilterAudio: 'Audio',
+    mediaEmpty: 'No media captured yet on this profile. Scroll or play a video, then reopen this list.',
+    mediaClearButton: 'Clear list',
+    mediaDownloadButton: 'Save',
+    mediaDownloading: 'Downloading...',
+    mediaSavedSuccess: 'File saved successfully.',
+    mediaDownloadFailed: 'Failed to download media.',
+    mediaCopyLinkButton: 'Copy link',
     sidebarAccountsHeading: 'Accounts',
     sidebarNoAccounts: 'No accounts yet. Pick a Platform to open your first isolated session.',
     sidebarSettingsHeading: 'Manage',

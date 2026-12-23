@@ -18,6 +18,25 @@ export type PermissionKind = 'camera' | 'microphone' | 'screen' | 'geolocation'
 
 export type PermissionDecision = 'allow' | 'deny'
 
+export type CapturedMediaKind = 'image' | 'video' | 'audio'
+
+export interface CapturedMediaItem {
+  id: string
+  url: string
+  kind: CapturedMediaKind
+  mimeType: string
+  contentLength: number
+  filename: string
+  capturedAt: number
+}
+
+export interface MediaDownloadResult {
+  saved: boolean
+  filePath?: string
+}
+
+export type ProfileNavigationAction = 'back' | 'forward' | 'reload'
+
 export type NetworkRoute =
   | { mode: 'direct' }
   | { mode: 'system' }
@@ -240,7 +259,20 @@ export interface SocializeBridge {
   downloadUpdate: () => Promise<SocializeResult<UpdateStatus>>
   installUpdate: () => Promise<SocializeResult<null>>
   openUpdateRelease: () => Promise<SocializeResult<null>>
+  listCapturedMedia: (profileId: string) => Promise<SocializeResult<CapturedMediaItem[]>>
+  clearCapturedMedia: (profileId: string) => Promise<SocializeResult<null>>
+  downloadCapturedMedia: (
+    profileId: string,
+    mediaId: string
+  ) => Promise<SocializeResult<MediaDownloadResult>>
+  copyProfileSelection: (profileId: string) => Promise<SocializeResult<null>>
+  navigateProfile: (
+    profileId: string,
+    action: ProfileNavigationAction
+  ) => Promise<SocializeResult<null>>
   onStateChanged: (listener: (snapshot: AppStateSnapshot) => void) => () => void
   onBadgesChanged: (listener: (counts: Record<string, number>) => void) => () => void
   onUpdateStatus: (listener: (status: UpdateStatus) => void) => () => void
+  onMediaCountChanged: (listener: (counts: Record<string, number>) => void) => () => void
+  onOpenMediaCapture: (listener: (profileId: string) => void) => () => void
 }

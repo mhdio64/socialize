@@ -43,7 +43,16 @@ test('launches built app, initializes Vault, creates Account Profile, and locks'
     await window.getByRole('button', { name: 'افزودن اکانت' }).first().click()
     await window.getByLabel('نام نمایشی اکانت').fill('Smoke Telegram')
     await window.getByRole('button', { name: 'ایجاد و باز کردن' }).click()
-    await expect(window.getByText('Smoke Telegram')).toBeVisible()
+    await expect(window.getByRole('main').getByText('Smoke Telegram')).toBeVisible()
+    await expect(window.getByRole('button', { name: 'کپی' })).toBeVisible()
+    const mediaButton = window.getByRole('button', { name: 'مدیاها' })
+    await expect(mediaButton).toBeVisible()
+
+    // Open Media Capture modal and verify empty state + clean close.
+    await mediaButton.click()
+    await expect(window.getByText('دانلود مدیاهای این صفحه — Smoke Telegram')).toBeVisible()
+    await window.getByRole('button', { name: 'بستن' }).last().click()
+    await expect(window.getByText('دانلود مدیاهای این صفحه — Smoke Telegram')).toBeHidden()
 
     // Trigger Strict Lock via button.
     await window.getByRole('button', { name: 'قفل کردن' }).click()
