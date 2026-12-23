@@ -165,6 +165,105 @@ describe('TempSessionStore & Strict Lock integration', () => {
     }
   })
 
+  it('preserves logins across simulated abrupt exit via non-destructive session checkpointing', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'socialize-checkpoint-'))
+    const vaultDir = join(root, 'vault')
+    const sessionsBase = join(root, 'sessions')
+    try {
+      const storage = new FileVaultStorage(vaultDir)
+      const sessionStore = new TempSessionStore(sessionsBase)
+      const viewHost = createMockViewHost()
+      viewHost.flushAllSessions = vi.fn(async () => undefined)
+
+      const service = new VaultService({
+        storage,
+        viewHost,
+        sessionStore,
+        kdfParams: FAST_TEST_KDF
+      })
+      await service.initialize()
+      await service.setupVault('CheckPass!123')
+      await service.confirmRecoveryKey()
+      const created = await service.createProfile({ platform: 'instagram', label: 'IG Main' })
+      expect(created.ok).toBe(true)
+      if (!created.ok) return
+      const profileId = created.data.profiles![0].id
+
+      const liveDir = sessionStore.getProfileDirIfPrepared(profileId)!
+      await writeFile(join(liveDir, 'Cookies'), 'checkpointed-ig-cookie', 'utf8')
+
+      // Checkpoint snapshots into the Vault without deleting the active temp directory.
+      expect(await service.checkpointSessions()).toBe(true)
+      expect(viewHost.flushAllSessions).toHaveBeenCalledTimes(1)
+      expect(await readFile(join(liveDir, 'Cookies'), 'utf8')).toBe('checkpointed-ig-cookie')
+
+      // Simulate abrupt termination/update where lockVault never ran and next startup sweeps temp dirs.
+      const nextSessionStore = new TempSessionStore(sessionsBase)
+      const nextService = new VaultService({
+        storage,
+        viewHost: createMockViewHost(),
+        sessionStore: nextSessionStore,
+        kdfParams: FAST_TEST_KDF
+      })
+      await nextService.initialize()
+      await expect(stat(liveDir)).rejects.toThrow()
+
+      const unlocked = await nextService.unlockVault('CheckPass!123')
+      expect(unlocked.ok).toBe(true)
+      await nextService.selectProfile(profileId)
+      const restoredDir = nextSessionStore.getProfileDirIfPrepared(profileId)!
+      expect(await readFile(join(restoredDir, 'Cookies'), 'utf8')).toBe('checkpointed-ig-cookie')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('continues archiving remaining profiles during Strict Lock if one profile archive fails', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'socialize-partial-lock-'))
+    const vaultDir = join(root, 'vault')
+    const sessionsBase = join(root, 'sessions')
+    try {
+      const storage = new FileVaultStorage(vaultDir)
+      const sessionStore = new TempSessionStore(sessionsBase)
+      const viewHost = createMockViewHost()
+      const service = new VaultService({
+        storage,
+        viewHost,
+        sessionStore,
+        kdfParams: FAST_TEST_KDF
+      })
+
+      await service.initialize()
+      await service.setupVault('PartialPass!123')
+      await service.confirmRecoveryKey()
+      await service.createProfile({ platform: 'instagram', label: 'IG' })
+      const second = await service.createProfile({ platform: 'x', label: 'X' })
+      expect(second.ok).toBe(true)
+      if (!second.ok) return
+      const [firstProfile, secondProfile] = second.data.profiles!
+      const secondDir = sessionStore.getProfileDirIfPrepared(secondProfile.id)!
+      await writeFile(join(secondDir, 'Cookies'), 'saved-x-cookie', 'utf8')
+
+      const originalArchive = sessionStore.archiveAndWipeProfileDir.bind(sessionStore)
+      vi.spyOn(sessionStore, 'archiveAndWipeProfileDir').mockImplementation(async (id, dek) => {
+        if (id === firstProfile.id) {
+          throw new Error('ENOENT simulated transient error')
+        }
+        return originalArchive(id, dek)
+      })
+
+      const locked = await service.lockVault()
+      expect(locked.ok).toBe(true)
+
+      await service.unlockVault('PartialPass!123')
+      await service.selectProfile(secondProfile.id)
+      const restoredSecond = sessionStore.getProfileDirIfPrepared(secondProfile.id)!
+      expect(await readFile(join(restoredSecond, 'Cookies'), 'utf8')).toBe('saved-x-cookie')
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects unsafe profile IDs before creating or wiping temp session directories', async () => {
     const root = await mkdtemp(join(tmpdir(), 'socialize-safe-id-'))
     try {

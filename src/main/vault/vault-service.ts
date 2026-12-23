@@ -173,6 +173,9 @@ export class VaultService {
   private payload: VaultPayload | null = null
   private activeProfileId: string | null = null
   private awaitingRecoveryConfirmation = false
+  private persistQueue: Promise<void> = Promise.resolve()
+  private checkpointInFlight: Promise<boolean> | null = null
+  private lockInFlight: Promise<SocializeResult<AppStateSnapshot>> | null = null
 
   constructor(options: VaultServiceOptions) {
     this.storage = options.storage
@@ -294,23 +297,29 @@ export class VaultService {
     return ok(parsed)
   }
 
-  private async persistPayload(updatedPayload: VaultPayload, updatedEnvelope?: VaultEnvelope): Promise<void> {
-    if (!this.dek || !this.envelope) {
-      throw new Error('Cannot persist payload while Vault is locked')
+  private persistPayload(updatedPayload: VaultPayload, updatedEnvelope?: VaultEnvelope): Promise<void> {
+    const run = async () => {
+      if (!this.dek || !this.envelope) {
+        throw new Error('Cannot persist payload while Vault is locked')
+      }
+      const base = updatedEnvelope ?? this.envelope
+      const nextEnvelope: VaultEnvelope = {
+        ...base,
+        updatedAt: this.clock(),
+        payload: encryptAesGcm(
+          Buffer.from(JSON.stringify(updatedPayload), 'utf8'),
+          this.dek,
+          AAD_PAYLOAD
+        )
+      }
+      await this.storage.writeVault(JSON.stringify(nextEnvelope))
+      this.payload = updatedPayload
+      this.envelope = nextEnvelope
     }
-    const base = updatedEnvelope ?? this.envelope
-    const nextEnvelope: VaultEnvelope = {
-      ...base,
-      updatedAt: this.clock(),
-      payload: encryptAesGcm(
-        Buffer.from(JSON.stringify(updatedPayload), 'utf8'),
-        this.dek,
-        AAD_PAYLOAD
-      )
-    }
-    await this.storage.writeVault(JSON.stringify(nextEnvelope))
-    this.payload = updatedPayload
-    this.envelope = nextEnvelope
+
+    const next = this.persistQueue.then(run, run)
+    this.persistQueue = next.catch(() => undefined)
+    return next
   }
 
   private requireUnlocked(): boolean {
@@ -659,44 +668,126 @@ export class VaultService {
   }
 
   /**
+   * Non-destructively flushes and encrypts active unlocked Account Profile
+   * sessions into the Vault so crashes, SIGTERM, or forced updates do not lose logins.
+   */
+  async checkpointSessions(): Promise<boolean> {
+    if (this.lockInFlight) return false
+    if (!this.requireUnlocked() || !this.dek || !this.payload || !this.sessionStore?.snapshotProfileDir) {
+      return false
+    }
+    if (this.checkpointInFlight) {
+      return this.checkpointInFlight
+    }
+
+    const run = async (): Promise<boolean> => {
+      if (this.lockInFlight || !this.dek || !this.payload || !this.sessionStore?.snapshotProfileDir) {
+        return false
+      }
+      const activeDek = this.dek
+      const preparedIds = this.payload.profiles
+        .map((profile) => profile.id)
+        .filter((profileId) => Boolean(this.sessionStore?.getProfileDirIfPrepared(profileId)))
+      if (preparedIds.length === 0) return false
+
+      await this.viewHost?.flushAllSessions?.()
+      if (this.lockInFlight || this.dek !== activeDek || !this.payload) {
+        return false
+      }
+
+      const snapshots: Record<string, EncryptedBlob> = {}
+      let changed = false
+      for (const profileId of preparedIds) {
+        if (this.lockInFlight || this.dek !== activeDek) return false
+        try {
+          const archived = await this.sessionStore.snapshotProfileDir(profileId, activeDek)
+          if (archived) {
+            snapshots[profileId] = archived
+            changed = true
+          }
+        } catch {
+          // Continue checkpointing remaining profiles on transient read errors.
+        }
+      }
+
+      if (!changed || this.lockInFlight || this.dek !== activeDek || !this.payload) {
+        return false
+      }
+
+      const latestPayload = this.payload
+      await this.persistPayload({
+        ...latestPayload,
+        sessionArchives: {
+          ...latestPayload.sessionArchives,
+          ...snapshots
+        }
+      })
+      return true
+    }
+
+    this.checkpointInFlight = run().finally(() => {
+      this.checkpointInFlight = null
+    })
+    return this.checkpointInFlight
+  }
+
+  /**
    * Strict Lock (ADR-0003 & ADR-0004): unmounts all live views, archives and
    * encrypts persistent session state into the Vault, deletes temp session dirs,
    * and zeroes/drops the decryption key from RAM.
    */
   async lockVault(): Promise<SocializeResult<AppStateSnapshot>> {
-    await this.ensureLocaleLoaded()
-    await this.viewHost?.destroyAll()
-
-    if (this.dek && this.envelope && this.payload && this.sessionStore) {
-      const nextArchives: Record<string, EncryptedBlob> = { ...this.payload.sessionArchives }
-      let changed = false
-
-      for (const profile of this.payload.profiles) {
-        if (!this.sessionStore.getProfileDirIfPrepared(profile.id)) continue
-        const archived = await this.sessionStore.archiveAndWipeProfileDir(profile.id, this.dek)
-        if (archived) {
-          nextArchives[profile.id] = archived
-          changed = true
-        }
-      }
-
-      if (changed) {
-        await this.persistPayload({
-          ...this.payload,
-          sessionArchives: nextArchives
-        })
-      }
-
-      await this.sessionStore.wipeRunDir()
-    } else if (this.sessionStore) {
-      await this.sessionStore.wipeRunDir()
+    if (this.lockInFlight) {
+      return this.lockInFlight
     }
 
-    this.clearMemory()
-    const exists = await this.storage.vaultExists()
-    const snapshot = this.buildSnapshot(exists)
-    this.emitState(snapshot)
-    return ok(snapshot)
+    const run = async (): Promise<SocializeResult<AppStateSnapshot>> => {
+      await this.ensureLocaleLoaded()
+      if (this.checkpointInFlight) {
+        await this.checkpointInFlight.catch(() => false)
+      }
+      await this.viewHost?.destroyAll()
+
+      if (this.dek && this.envelope && this.payload && this.sessionStore) {
+        const nextArchives: Record<string, EncryptedBlob> = { ...this.payload.sessionArchives }
+        let changed = false
+
+        for (const profile of this.payload.profiles) {
+          if (!this.sessionStore.getProfileDirIfPrepared(profile.id)) continue
+          try {
+            const archived = await this.sessionStore.archiveAndWipeProfileDir(profile.id, this.dek)
+            if (archived) {
+              nextArchives[profile.id] = archived
+              changed = true
+            }
+          } catch (error) {
+            console.error(`Failed to archive session for profile ${profile.id}:`, error)
+          }
+        }
+
+        if (changed) {
+          await this.persistPayload({
+            ...this.payload,
+            sessionArchives: nextArchives
+          })
+        }
+
+        await this.sessionStore.wipeRunDir()
+      } else if (this.sessionStore) {
+        await this.sessionStore.wipeRunDir()
+      }
+
+      this.clearMemory()
+      const exists = await this.storage.vaultExists()
+      const snapshot = this.buildSnapshot(exists)
+      this.emitState(snapshot)
+      return ok(snapshot)
+    }
+
+    this.lockInFlight = run().finally(() => {
+      this.lockInFlight = null
+    })
+    return this.lockInFlight
   }
 
   async setLocale(locale: Locale): Promise<SocializeResult<AppStateSnapshot>> {

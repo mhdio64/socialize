@@ -28,6 +28,7 @@ import {
 export interface SessionArchiveAdapter {
   sweepOrphanedDirs: () => Promise<void>
   prepareProfileDir: (profileId: string, archive: EncryptedBlob | undefined, dek: Buffer) => Promise<string>
+  snapshotProfileDir?: (profileId: string, dek: Buffer) => Promise<EncryptedBlob | null>
   archiveAndWipeProfileDir: (profileId: string, dek: Buffer) => Promise<EncryptedBlob | null>
   removeProfileDir: (profileId: string) => Promise<void>
   wipeRunDir: () => Promise<void>
@@ -135,6 +136,22 @@ export class TempSessionStore implements SessionArchiveAdapter {
 
     this.profileDirs.set(profileId, profileDir)
     return profileDir
+  }
+
+  /**
+   * Non-destructive encrypted snapshot of an active unlocked profile directory
+   * used for periodic checkpointing so sudden exits or updates never lose logins.
+   */
+  async snapshotProfileDir(profileId: string, dek: Buffer): Promise<EncryptedBlob | null> {
+    const profileDir = this.profileDirs.get(profileId)
+    if (!profileDir) return null
+
+    const packed = await packSessionDirectory(profileDir)
+    try {
+      return encryptSessionArchive(packed, dek, profileId)
+    } finally {
+      packed.fill(0)
+    }
   }
 
   async archiveAndWipeProfileDir(profileId: string, dek: Buffer): Promise<EncryptedBlob | null> {

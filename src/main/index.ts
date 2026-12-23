@@ -23,6 +23,49 @@ let notifications: NotificationCoordinator | null = null
 let appUpdater: AppUpdaterCoordinator | null = null
 let tray: Tray | null = null
 let isQuitting = false
+let checkpointTimer: NodeJS.Timeout | null = null
+
+function startSessionCheckpointing(): void {
+  if (checkpointTimer) return
+  checkpointTimer = setInterval(() => {
+    if (vaultService?.isUnlocked()) {
+      void vaultService.checkpointSessions().catch((error) => {
+        console.error('Periodic session checkpoint failed:', error)
+      })
+    }
+  }, 60_000)
+  checkpointTimer.unref()
+}
+
+function stopSessionCheckpointing(): void {
+  if (!checkpointTimer) return
+  clearInterval(checkpointTimer)
+  checkpointTimer = null
+}
+
+function gracefulSignalShutdown(): void {
+  if (isQuitting) return
+  isQuitting = true
+  stopSessionCheckpointing()
+  autoLock?.stop()
+  if (!vaultService?.isUnlocked()) {
+    app.exit(0)
+    return
+  }
+  const forceTimer = setTimeout(() => {
+    app.exit(0)
+  }, 6_000)
+  forceTimer.unref()
+  void vaultService
+    .lockVault()
+    .catch((error) => {
+      console.error('Failed to lock Vault during signal shutdown:', error)
+    })
+    .finally(() => {
+      clearTimeout(forceTimer)
+      app.exit(0)
+    })
+}
 
 function broadcastState(snapshot: AppStateSnapshot): void {
   if (snapshot.status !== 'unlocked') {
@@ -116,6 +159,13 @@ function createMainWindow(): BrowserWindow {
     if (!isQuitting && tray) {
       event.preventDefault()
       win.hide()
+    }
+  })
+  win.on('hide', () => {
+    if (vaultService?.isUnlocked()) {
+      void vaultService.checkpointSessions().catch((error) => {
+        console.error('Hide session checkpoint failed:', error)
+      })
     }
   })
 
@@ -262,6 +312,10 @@ if (!gotSingleInstanceLock) {
       }
     })
     autoLock.start()
+    startSessionCheckpointing()
+
+    process.on('SIGTERM', gracefulSignalShutdown)
+    process.on('SIGINT', gracefulSignalShutdown)
 
     powerMonitor.on('suspend', () => {
       void autoLock?.trigger('sleep')
@@ -309,12 +363,18 @@ if (!gotSingleInstanceLock) {
   app.on('before-quit', (event) => {
     if (isQuitting) return
     isQuitting = true
+    stopSessionCheckpointing()
     autoLock?.stop()
     if (vaultService?.isUnlocked()) {
       event.preventDefault()
-      void vaultService.lockVault().finally(() => {
-        app.quit()
-      })
+      void vaultService
+        .lockVault()
+        .catch((error) => {
+          console.error('Failed to lock Vault before quit:', error)
+        })
+        .finally(() => {
+          app.quit()
+        })
     }
   })
 

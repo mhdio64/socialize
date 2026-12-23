@@ -57,6 +57,7 @@ export interface ProfileViewHostAdapter {
   suspendProfile: (profileId: string) => Promise<void> | void
   destroyProfile: (profileId: string, partitionId: string, wipeStorage: boolean) => Promise<void>
   destroyAll: () => Promise<void> | void
+  flushAllSessions?: () => Promise<void>
   setBounds: (bounds: ViewBounds) => void
   listCapturedMedia?: (profileId: string) => CapturedMediaItem[]
   clearCapturedMedia?: (profileId: string) => void
@@ -602,6 +603,19 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     this.syncAttachedView()
   }
 
+  private async flushEntrySession(entry: MountedViewEntry): Promise<void> {
+    try {
+      await entry.profileSession.cookies.flushStore()
+    } catch {
+      // Best-effort flush.
+    }
+    try {
+      entry.profileSession.flushStorageData()
+    } catch {
+      // Best-effort flush.
+    }
+  }
+
   private async closeEntry(entry: MountedViewEntry): Promise<void> {
     for (const childWin of entry.childWindows) {
       if (!childWin.isDestroyed()) {
@@ -613,19 +627,29 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     if (win && !win.isDestroyed()) {
       win.contentView.removeChildView(entry.view)
     }
-    try {
-      await entry.profileSession.cookies.flushStore()
-    } catch {
-      // Best-effort flush before closing handles.
-    }
-    try {
-      entry.profileSession.flushStorageData()
-    } catch {
-      // Best-effort flush before closing handles.
-    }
+
+    await this.flushEntrySession(entry)
+
+    // Wait for WebContents teardown so Chromium releases SQLite/LevelDB handles
+    // before the encrypted session archive packs the directory.
     if (!entry.view.webContents.isDestroyed()) {
-      entry.view.webContents.close()
+      const contents = entry.view.webContents
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 2_500)
+        contents.once('destroyed', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+        contents.close()
+      })
     }
+
+    await this.flushEntrySession(entry)
+  }
+
+  async flushAllSessions(): Promise<void> {
+    const entries = Array.from(this.views.values())
+    await Promise.all(entries.map((entry) => this.flushEntrySession(entry)))
   }
 
   async suspendProfile(profileId: string): Promise<void> {

@@ -85,17 +85,31 @@ export async function packSessionDirectory(rootDir: string): Promise<Buffer> {
       const relPath = toPosixPath(relative(rootDir, absPath))
       if (isExcludedSessionPath(relPath)) continue
 
-      const info = await lstat(absPath)
+      let info
+      try {
+        info = await lstat(absPath)
+      } catch (error) {
+        // Chromium may rotate or delete transient journal/temp files mid-walk.
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'ENOENT' || code === 'ENOTDIR') continue
+        throw error
+      }
       if (info.isSymbolicLink()) continue
 
       if (info.isDirectory()) {
         await walk(absPath)
       } else if (info.isFile()) {
-        const content = await readFile(absPath)
-        entries.push({
-          path: relPath,
-          data: content.toString('base64')
-        })
+        try {
+          const content = await readFile(absPath)
+          entries.push({
+            path: relPath,
+            data: content.toString('base64')
+          })
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (code === 'ENOENT' || code === 'ENOTDIR') continue
+          throw error
+        }
       }
     }
   }
