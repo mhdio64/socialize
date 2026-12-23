@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, Notification, powerMonitor, safeStorage, shell, systemPreferences, type Tray } from 'electron'
+import { app, BrowserWindow, dialog, Menu, Notification, powerMonitor, safeStorage, shell, systemPreferences, type Tray } from 'electron'
 import { IPC_EVENTS } from '@shared/ipc'
 import type { AppStateSnapshot, UpdateStatus } from '@shared/types'
 import { FileVaultStorage } from './storage/file-vault-storage'
@@ -122,6 +122,7 @@ function createMainWindow(): BrowserWindow {
     minWidth: 900,
     minHeight: 620,
     show: false,
+    autoHideMenuBar: true,
     title: 'Socialize',
     backgroundColor: '#f8fafc',
     ...(windowIcon ? { icon: windowIcon } : {}),
@@ -134,6 +135,11 @@ function createMainWindow(): BrowserWindow {
       allowRunningInsecureContent: false
     }
   })
+
+  if (process.platform !== 'darwin') {
+    win.setMenuBarVisibility(false)
+    win.removeMenu()
+  }
 
   // Prevent shell hijacking or opening arbitrary windows from the renderer shell.
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -198,6 +204,9 @@ if (!gotSingleInstanceLock) {
   })
 
   app.whenReady().then(async () => {
+    if (process.platform !== 'darwin') {
+      Menu.setApplicationMenu(null)
+    }
     const vaultDir = join(app.getPath('userData'), 'vault')
     const sessionStore = new TempSessionStore()
     const keychain = new ElectronSafeStorageKeychain({
@@ -255,6 +264,7 @@ if (!gotSingleInstanceLock) {
       }),
       beforeQuitAndInstall: async () => {
         isQuitting = true
+        stopSessionCheckpointing()
         autoLock?.stop()
         if (vaultService?.isUnlocked()) {
           await vaultService.lockVault()

@@ -448,6 +448,10 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     // Ensure child OAuth popup windows receive the exact same WebRTC, navigation,
     // proxy-auth, popup, context-menu, and manual-lock protections as the primary profile view.
     contents.on('did-create-window', (childWindow) => {
+      if (process.platform !== 'darwin') {
+        childWindow.setMenuBarVisibility(false)
+        childWindow.removeMenu()
+      }
       entry.childWindows.add(childWindow)
       childWindow.once('closed', () => {
         entry.childWindows.delete(childWindow)
