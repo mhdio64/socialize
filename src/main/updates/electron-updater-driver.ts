@@ -5,6 +5,11 @@ import { autoUpdater } from 'electron-updater'
 import type { NetworkRoute, UpdateCheckResult } from '@shared/types'
 import { buildElectronProxyConfig, isMatchingProxyAuth } from '../network/network-route'
 import { checkGitHubReleases } from './update-checker'
+import {
+  downloadDebResumable,
+  installDebWithPkexec,
+  parseLatestLinuxDebEntry
+} from './resumable-deb-updater'
 import { supportsInAppInstall, type UpdaterDriver } from './app-updater'
 
 // Matches electron-updater's internal NET_SESSION_NAME partition so our global
@@ -35,6 +40,10 @@ export function createElectronUpdaterDriver(
   const repo = options.repo ?? 'mhdio64/socialize'
   const getNetworkRoute = options.getNetworkRoute ?? (() => ({ mode: 'system' as const }))
 
+  // Track a downloaded, SHA-512-verified .deb path when using the resumable
+  // HTTP Range downloader on Linux .deb installs.
+  let downloadedDebPath: string | null = null
+
   // Never download or install executables silently without explicit user action.
   autoUpdater.autoDownload = false
   autoUpdater.autoInstallOnAppQuit = false
@@ -62,6 +71,11 @@ export function createElectronUpdaterDriver(
     return updaterSession
   }
 
+  const isResumableDebMode = () =>
+    process.platform === 'linux' &&
+    !process.env['APPIMAGE'] &&
+    detectLinuxPackageType() === 'deb'
+
   const canInstall = () =>
     supportsInAppInstall({
       platform: process.platform,
@@ -83,7 +97,34 @@ export function createElectronUpdaterDriver(
       })
     },
     download: async (onProgress) => {
-      await configureUpdaterSession()
+      const updaterSession = await configureUpdaterSession()
+
+      // Linux .deb packages lack blockmap delta updates and download ~98 MB.
+      // Use HTTP Range resume so transient drops never restart from byte 0.
+      if (isResumableDebMode()) {
+        const manifestUrl = `https://github.com/${repo}/releases/latest/download/latest-linux.yml`
+        const manifestRes = await updaterSession.fetch(manifestUrl, {
+          headers: { 'User-Agent': 'Socialize-Updater' }
+        })
+        if (!manifestRes.ok) {
+          throw new Error(`Could not fetch update manifest (HTTP ${manifestRes.status})`)
+        }
+        const manifestText = await manifestRes.text()
+        const debAsset = parseLatestLinuxDebEntry(manifestText)
+        if (!debAsset) {
+          throw new Error('Could not locate .deb update metadata in latest-linux.yml')
+        }
+        const downloadUrl = `https://github.com/${repo}/releases/download/v${debAsset.version}/${debAsset.filename}`
+        downloadedDebPath = await downloadDebResumable({
+          asset: debAsset,
+          downloadUrl,
+          cacheDir: join(app.getPath('temp'), 'socialize-updates'),
+          fetchFn: (url, init) => updaterSession.fetch(url, init),
+          onProgress
+        })
+        return
+      }
+
       const progressListener = (info: {
         percent: number
         transferred?: number
@@ -109,6 +150,12 @@ export function createElectronUpdaterDriver(
       }
     },
     quitAndInstall: () => {
+      if (downloadedDebPath) {
+        installDebWithPkexec(downloadedDebPath)
+        app.relaunch()
+        app.exit(0)
+        return
+      }
       autoUpdater.quitAndInstall(false, true)
     }
   }

@@ -146,10 +146,12 @@ export class AppUpdaterCoordinator {
     })
 
     let lastError = 'Failed to download update'
+    let lastProgress: UpdateProgressInfo = { percent: 0 }
     for (let attempt = 0; attempt <= this.maxDownloadRetries; attempt += 1) {
       try {
         await this.driver.download((progress) => {
           const clamped = Math.max(0, Math.min(100, Math.round(progress.percent)))
+          lastProgress = { ...progress, percent: clamped }
           this.setStatus({
             state: 'downloading',
             currentVersion: this.currentVersion,
@@ -170,11 +172,17 @@ export class AppUpdaterCoordinator {
       } catch (error) {
         lastError = error instanceof Error ? error.message : 'Failed to download update'
         if (attempt < this.maxDownloadRetries && isTransientNetworkError(lastError)) {
+          // Preserve last reported progress instead of flashing back to 0%
+          // while resumable downloaders continue from the saved byte offset.
           this.setStatus({
             state: 'downloading',
             currentVersion: this.currentVersion,
             latestVersion: targetVersion,
-            percent: 0
+            percent: lastProgress.percent,
+            ...(lastProgress.transferred !== undefined
+              ? { transferred: lastProgress.transferred }
+              : {}),
+            ...(lastProgress.total !== undefined ? { total: lastProgress.total } : {})
           })
           await wait(this.retryDelayMs * (attempt + 1))
           continue
