@@ -10,6 +10,7 @@ import {
   RiEyeLine,
   RiEyeOffLine,
   RiFileCopyLine,
+  RiHome5Line,
   RiKey2Line,
   RiLockLine,
   RiMoonLine,
@@ -574,7 +575,7 @@ export default function App() {
     if (res.ok) setSnapshot(res.data)
   }
 
-  const handleSelectProfile = async (id: string) => {
+  const handleSelectProfile = async (id: string | null) => {
     const res = await window.socialize.selectProfile(id)
     if (res.ok) setSnapshot(res.data)
   }
@@ -630,7 +631,11 @@ export default function App() {
           <div className="flex h-full w-full p-3.5 gap-3.5">
             <aside className="flex w-72 shrink-0 flex-col rounded-3xl border border-separator-border bg-background-primary-default p-3.5 shadow-sidebar">
               <div className="flex items-center justify-between gap-2 px-1 pb-3">
-                <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => void handleSelectProfile(null)}
+                  className="flex items-center gap-2.5 min-w-0 rounded-xl text-start transition-opacity hover:opacity-85 outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer"
+                >
                   <img
                     src={appIconUrl}
                     alt=""
@@ -647,7 +652,7 @@ export default function App() {
                       </span>
                     </div>
                   </div>
-                </div>
+                </button>
                 <Button
                   type="button"
                   variant="primary"
@@ -663,6 +668,21 @@ export default function App() {
               </div>
 
               <Divider className="my-1.5" />
+
+              <button
+                type="button"
+                aria-current={!activeProfile ? 'page' : undefined}
+                onClick={() => void handleSelectProfile(null)}
+                className={cx(
+                  'mt-1.5 mb-1.5 flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-start text-body-2-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer',
+                  !activeProfile
+                    ? 'border-accent-500/40 bg-accent-500/10 text-text-primary'
+                    : 'border-transparent text-text-secondary hover:bg-background-secondary-hover hover:text-text-primary'
+                )}
+              >
+                <RiHome5Line className="size-4 shrink-0" aria-hidden />
+                <span>{t.homeButton}</span>
+              </button>
 
               <div className="flex items-center justify-between px-2 pb-1.5 pt-2">
                 <p className="text-caption-1-semibold text-text-tertiary">
@@ -709,7 +729,7 @@ export default function App() {
                           className={cx(
                             'group flex flex-col gap-1 rounded-2xl border p-2 transition-colors',
                             isActive
-                              ? 'border-accent-300 bg-accent-50'
+                              ? 'border-accent-500/40 bg-accent-500/10'
                               : 'border-transparent hover:bg-background-secondary-default'
                           )}
                         >
@@ -986,9 +1006,96 @@ export default function App() {
                 ) : !activeProfile ? (
                   <div className="flex h-full flex-col p-8 overflow-y-auto">
                     <div className="flex flex-col gap-2 max-w-2xl">
-                      <h1 className="text-title-1-medium text-text-primary">{t.welcomeTitle}</h1>
-                      <p className="text-body-regular text-text-secondary">{t.welcomeSubtitle}</p>
+                      <h1 className="text-title-1-medium text-text-primary">
+                        {profiles.length > 0 ? t.homeTitle : t.welcomeTitle}
+                      </h1>
+                      <p className="text-body-regular text-text-secondary">
+                        {profiles.length > 0 ? t.homeSubtitle : t.welcomeSubtitle}
+                      </p>
                     </div>
+
+                    {profiles.length > 0 && (
+                      <>
+                        <Divider className="my-6" />
+                        <section className="flex flex-col gap-3">
+                          <div className="flex items-center gap-2">
+                            <h2 className="text-headline-medium text-text-primary">
+                              {t.yourAccountsHeading}
+                            </h2>
+                            <Chip variant="caption" color="soft" className="px-2 py-0.5">
+                              {profiles.length}
+                            </Chip>
+                          </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {profiles.map((profile) => {
+                              const platformMeta = SUPPORTED_PLATFORMS.find(
+                                (p) => p.id === profile.platform
+                              )
+                              const effectiveRoute =
+                                profile.networkRoute ??
+                                snapshot.settings?.defaultNetworkRoute ?? {
+                                  mode: 'system' as const
+                                }
+                              const unread = unreadCounts[profile.id] ?? 0
+                              return (
+                                <button
+                                  key={profile.id}
+                                  type="button"
+                                  onClick={() => void handleSelectProfile(profile.id)}
+                                  className={cx(
+                                    'group flex items-center gap-3 rounded-2xl border border-separator-border bg-background-secondary-default p-3.5 text-start transition-all hover:border-accent-300 hover:bg-background-primary-default hover:shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring cursor-pointer',
+                                    profile.suspended && 'opacity-75'
+                                  )}
+                                >
+                                  <PlatformBadge platform={profile.platform} size="md" />
+                                  <div className="min-w-0 flex-1">
+                                    <span className="block truncate text-body-medium text-text-primary">
+                                      {profile.label}
+                                    </span>
+                                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                                      <span className="truncate text-caption-1-medium text-text-tertiary">
+                                        {locale === 'fa'
+                                          ? platformMeta?.nameFa
+                                          : platformMeta?.nameEn}
+                                      </span>
+                                      <Chip
+                                        variant="caption"
+                                        color={effectiveRoute.mode === 'proxy' ? 'blue' : 'soft'}
+                                        className="px-1.5 py-0 text-[10px]"
+                                      >
+                                        {effectiveRoute.mode === 'proxy'
+                                          ? t.routeChipProxy
+                                          : effectiveRoute.mode === 'direct'
+                                            ? t.routeChipDirect
+                                            : t.routeChipSystem}
+                                      </Chip>
+                                      {profile.suspended && (
+                                        <Chip
+                                          variant="caption"
+                                          color="yellow"
+                                          className="px-1.5 py-0 text-[10px]"
+                                        >
+                                          {t.suspendedBadge}
+                                        </Chip>
+                                      )}
+                                      {unread > 0 && (
+                                        <Chip
+                                          variant="caption"
+                                          color="blue"
+                                          className="px-1.5 py-0 text-[10px]"
+                                        >
+                                          {t.unreadCountLabel(unread)}
+                                        </Chip>
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </section>
+                      </>
+                    )}
 
                     <Divider className="my-6" />
 

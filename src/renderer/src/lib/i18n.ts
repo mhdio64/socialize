@@ -142,6 +142,11 @@ export interface UiCopy {
   dangerZoneDescription: string
   wipeVaultButton: string
   sidebarTitle: string
+  homeButton: string
+  homeTitle: string
+  homeSubtitle: string
+  yourAccountsHeading: string
+  unreadCountLabel: (count: number) => string
   sidebarAccountsHeading: string
   sidebarNoAccounts: string
   sidebarSettingsHeading: string
@@ -338,6 +343,11 @@ export const COPY: Record<Locale, UiCopy> = {
     dangerZoneDescription: 'حذف کامل گاوصندوق و بازگشت به راه‌اندازی اولیه.',
     wipeVaultButton: 'پاکسازی کامل',
     sidebarTitle: 'Socialize',
+    homeButton: 'خانه',
+    homeTitle: 'خانه',
+    homeSubtitle: 'سریع به اکانت‌هایتان برگردید یا یک اکانت جدید اضافه کنید.',
+    yourAccountsHeading: 'اکانت‌های شما',
+    unreadCountLabel: (count) => `${count} خوانده‌نشده`,
     sidebarAccountsHeading: 'اکانت‌ها',
     sidebarNoAccounts: 'هنوز اکانتی اضافه نشده است. برای شروع یکی از پلتفرم‌ها را انتخاب کنید.',
     sidebarSettingsHeading: 'مدیریت',
@@ -556,6 +566,11 @@ export const COPY: Record<Locale, UiCopy> = {
     dangerZoneDescription: 'Permanently delete the Vault and return to first-run onboarding.',
     wipeVaultButton: 'Wipe Vault',
     sidebarTitle: 'Socialize',
+    homeButton: 'Home',
+    homeTitle: 'Home',
+    homeSubtitle: 'Jump back into your accounts or add a new isolated Platform session.',
+    yourAccountsHeading: 'Your Accounts',
+    unreadCountLabel: (count) => `${count} unread`,
     sidebarAccountsHeading: 'Accounts',
     sidebarNoAccounts: 'No accounts yet. Pick a Platform to open your first isolated session.',
     sidebarSettingsHeading: 'Manage',

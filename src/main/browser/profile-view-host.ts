@@ -216,6 +216,7 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     const { profileSession } = entry
 
     contents.setWebRTCIPHandlingPolicy(getWebRtcPolicyForRoute(entry.runtime.route))
+    contents.setBackgroundThrottling(true)
 
     // Same-origin / allowlisted OAuth popups inherit this exact Session & Network Route;
     // other external HTTP(S) links open in the OS default browser.
@@ -253,6 +254,10 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
         entry.childWindows.delete(childWindow)
       })
       this.attachWebContentsSecurity(childWindow.webContents, entry)
+      const isSelected = this.activeProfileId === this.findProfileIdForEntry(entry)
+      if (!childWindow.webContents.isDestroyed()) {
+        childWindow.webContents.setAudioMuted(!isSelected)
+      }
     })
 
     contents.on('will-navigate', (event, targetUrl) => {
@@ -337,12 +342,41 @@ export class ElectronProfileViewHost implements ProfileViewHostAdapter {
     return entry
   }
 
+  private findProfileIdForEntry(target: MountedViewEntry): string | null {
+    for (const [profileId, entry] of this.views.entries()) {
+      if (entry === target) return profileId
+    }
+    return null
+  }
+
+  private setEntryPlaybackState(entry: MountedViewEntry, isSelectedProfile: boolean): void {
+    // Behave like browser tabs: inactive profiles are hidden (triggering
+    // Chromium's Page Visibility API & throttling) and muted so videos/audio
+    // do not continue playing behind another Account Profile or Home.
+    try {
+      entry.view.setVisible(isSelectedProfile)
+    } catch {
+      // Ignore if native view handle is already torn down.
+    }
+    if (!entry.view.webContents.isDestroyed()) {
+      entry.view.webContents.setBackgroundThrottling(true)
+      entry.view.webContents.setAudioMuted(!isSelectedProfile)
+    }
+    for (const childWin of entry.childWindows) {
+      if (!childWin.isDestroyed() && !childWin.webContents.isDestroyed()) {
+        childWin.webContents.setBackgroundThrottling(true)
+        childWin.webContents.setAudioMuted(!isSelectedProfile)
+      }
+    }
+  }
+
   private syncAttachedView(): void {
     const win = this.getWindow()
     if (!win || win.isDestroyed()) return
 
-    for (const entry of this.views.values()) {
+    for (const [profileId, entry] of this.views.entries()) {
       win.contentView.removeChildView(entry.view)
+      this.setEntryPlaybackState(entry, profileId === this.activeProfileId)
     }
 
     if (!this.activeProfileId || !this.lastBounds.visible) return

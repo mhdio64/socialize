@@ -402,4 +402,36 @@ describe('App shell flows', () => {
     await user.click(screen.getByRole('button', { name: 'Restart & Install' }))
     expect(bridge.installUpdate).toHaveBeenCalledTimes(1)
   })
+
+  it('navigates back to Home overview with quick-resume account cards', async () => {
+    const user = userEvent.setup()
+    const bridge = createMockBridge({
+      status: 'unlocked',
+      locale: 'en',
+      settings: { locale: 'en', idleLockMinutes: 15, defaultNetworkRoute: { mode: 'system' } },
+      profiles: [
+        {
+          id: 'ig-1',
+          platform: 'instagram',
+          label: 'My Instagram',
+          partitionId: 'persist:profile_ig1',
+          order: 0,
+          suspended: false,
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ],
+      activeProfileId: 'ig-1'
+    })
+    window.socialize = bridge
+
+    render(<App />)
+
+    const homeButton = await screen.findByRole('button', { name: 'Home' })
+    await user.click(homeButton)
+
+    expect(bridge.selectProfile).toHaveBeenCalledWith(null)
+    expect(await screen.findByText('Your Accounts')).toBeInTheDocument()
+    expect(screen.getAllByText('My Instagram').length).toBeGreaterThanOrEqual(2)
+  })
 })
